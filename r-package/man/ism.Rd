@@ -10,6 +10,7 @@ ism(
   X,
   n_components,
   n_embed = n_components,
+  init = c("nndsvd", "random"),
   B = NULL,
   update = TRUE,
   H_mask = NULL,
@@ -40,13 +41,24 @@ those names label the views in the result.}
 \code{n_components}; a supplied \code{B} is ignored unless the two are
 equal.}
 
+\item{init}{Initialization. \code{"nndsvd"}, the default, builds the
+starting point from a truncated SVD of the data; it is deterministic, so
+\code{random_state} has no effect on it. \code{"random"} instead starts
+the preliminary NMF on the concatenated views from random values, which
+makes a multi-start search possible: refit with several values of
+\code{random_state} and keep the best. Only that one step is randomized;
+everything after it runs from the data-driven initialization, so a
+difference between two fits is attributable to the starting point alone.
+Ignored when \code{B} is supplied, which sets the starting point directly.}
+
 \item{B}{Optional starting metascores, a matrix with \code{nrow(X[[1]])}
 rows and \code{n_components} columns. Supply this to run the fit from a
-chosen starting point, for instance to assess how stable a solution is
-across many random starts. Without it the fit is deterministic: the
-initialization is built from the data and the backend gives its internal
-SVD a fixed seed, so varying \code{random_state} alone changes nothing.
-Resampling the rows, rather than reseeding, is what explores alternatives.}
+chosen starting point, for instance one carried over from another fit.
+With the default \code{init}, the fit is deterministic: the initialization
+is built from the data and the backend gives its internal SVD a fixed
+seed, so varying \code{random_state} alone changes nothing. Supplying
+\code{B}, resampling the rows, or \code{init = "random"} are the three
+ways to explore alternative solutions.}
 
 \item{update}{Whether the supplied \code{B} is updated during fitting.
 Ignored when \code{B} is \code{NULL}. Note that this does not hold
@@ -62,7 +74,8 @@ masked loadings to zero. Requires \code{n_embed == n_components}.}
 
 \item{max_iter}{Maximum iterations of the inner coordinate-descent fits.}
 
-\item{random_state}{Seed for the random parts of the fit.}
+\item{random_state}{Seed for the random parts of the fit. Only has an
+effect with \code{init = "random"}.}
 
 \item{force_all_finite}{Reject missing values. Set to \code{FALSE} to allow
 \code{NA} entries, which are then excluded from the loss.}

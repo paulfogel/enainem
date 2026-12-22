@@ -1,7 +1,7 @@
 Package: enainem
 Type: Package
 Title: Non-Negative Tensor Factorization with Integrated Sources
-Version: 0.1.0
+Version: 0.1.1
 Authors@R: c(
     person("Paul", "Fogel", email = "paul_fogel@hotmail.com",
            role = c("aut", "cre"), comment = c(ORCID = "0000-0002-5398-6622")),
@@ -16,7 +16,7 @@ Description: An R interface to the 'enAInem' Python library, which implements
     names of the supplied matrices are carried through to the results.
 License: MIT + file LICENSE
 Encoding: UTF-8
-SystemRequirements: Python (>= 3.10) with the 'enainem' module (>= 2.0.0)
+SystemRequirements: Python (>= 3.10) with the 'enainem' module (>= 2.0.1)
 Imports:
     reticulate (>= 1.37)
 Suggests:

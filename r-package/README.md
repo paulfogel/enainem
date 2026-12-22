@@ -17,7 +17,7 @@ library(enainem)
 install_enainem()      # installs the Python module, once
 ```
 
-`install_enainem()` writes to your filesystem, so it is never run automatically. It installs `enainem` (>= 2.0.0) from PyPI into the Python environment [reticulate](https://rstudio.github.io/reticulate/) is configured to use. If you already have it somewhere, point reticulate at that environment instead with `reticulate::use_python()` or `reticulate::use_virtualenv()`.
+`install_enainem()` writes to your filesystem, so it is never run automatically. It installs `enainem` (>= 2.0.1) from PyPI into the Python environment [reticulate](https://rstudio.github.io/reticulate/) is configured to use. If you already have it somewhere, point reticulate at that environment instead with `reticulate::use_python()` or `reticulate::use_virtualenv()`.
 
 Check the backend is visible:
 
@@ -72,9 +72,15 @@ For `ism()`, scattered missing values are handled throughout. A row with *no* ob
 
 ## Reproducibility
 
-Fits are deterministic. The initialization is built from the data rather than drawn at random, and the backend gives its internal SVD a fixed seed, so changing `random_state` does not change the result.
+Fits are deterministic by default. The initialization is built from the data rather than drawn at random, and the backend gives its internal SVD a fixed seed, so changing `random_state` does not change the result.
 
-That matters for stability analysis: reseeding will not explore alternative solutions. Resample the rows instead, or supply a starting point through the `B` argument of `ism()`.
+That matters for stability analysis: reseeding alone will not explore alternative solutions. Three things will.
+
+```r
+fit <- ism(X, n_components = 3, init = "random", random_state = 7)
+```
+
+`init = "random"` starts from random values, so refitting across `random_state` values and keeping the best becomes a search. For `ism()` only the preliminary NMF on the concatenated views is randomized, so a difference between two fits is attributable to the starting point alone. Resampling the rows probes stability against the sample rather than against the optimizer. Supplying `B` to `ism()` starts the fit from a chosen point.
 
 ## Relationship to the Python package
 

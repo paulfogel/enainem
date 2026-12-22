@@ -1,5 +1,50 @@
 # Changelog
 
+## 2.0.1 (2026-12-22)
+
+A patch release: one silent no-op fixed, and two documented figures corrected.
+No change to any computed result on the default path.
+
+### Fixed
+
+- `init="random"` now has an effect on ISM. It was accepted and then silently
+  discarded: `_fit_integrate_sources` overwrote `init` with `"nndsvd"` one
+  line before the only call that would have read it, so a multi-start over
+  `random_state` returned the same fit every time with no warning. The
+  override is now lifted for the preliminary NMF on the concatenated views,
+  and only for that call -- the integration NTF and the straightening loop
+  still start from the data-driven initialization, so variation across seeds
+  has a single identifiable source.
+
+  The default is unchanged, and the default path is bit-identical: when
+  `init != "random"` the new branch does nothing. Results published from the
+  default path, the PMC analysis included, are unaffected.
+
+  Measured on a synthetic rank-5 problem with three views, a random start beat
+  the default in 6 of 8 seeds (best 0.235 against 0.253, worst 0.419), with
+  mean HHII falling from 9.8 to 9.2 -- so the better fits are not bought with
+  denser loadings.
+
+- Corrected the scattered-corruption figures recorded for Target Polish in
+  `README.md` and the docstring of `tests/test_polish.py`. The numbers given
+  there (CIM 0.0086, Huber 0.5232, L21 5.6766, unpolished 5.3541) were not
+  produced by the setup in that file and could not be reproduced from it; the
+  unpolished baseline differed too, so the discrepancy was in the setup rather
+  than in any loss. Measured from the test's own pinned seeds, the figures are
+  CIM 0.0273, Huber 0.1938, L21 6.1656, unpolished 5.0664. The column figures
+  were correct and are unchanged.
+
+  The conclusions are unaffected: CIM resists both kinds of corruption, L21
+  column corruption only, Huber scattered corruption only. Huber comes out
+  better on scattered outliers than the old figure suggested. Nothing in the
+  solver changed -- only what was written about it.
+
+### Changed
+
+- The R `ism()` wrapper exposes `init`, matching `ntf()`.
+- The R package is documented in the main README: help pages, separate
+  versioning, and why it installs from GitHub rather than CRAN.
+
 ## 2.0.0
 
 First release from the new repository. The version jump records a deliberate

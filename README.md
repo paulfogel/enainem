@@ -61,6 +61,20 @@ seed of its own rather than the estimator's `random_state`, so changing seeds
 does not move the initialization. With the default settings a fit reproduces
 exactly, whatever `random_state` is set to.
 
+### Multi-start
+
+`init="random"` starts from random values instead, so that refitting across
+`random_state` and keeping the best becomes a way to search. In ISM this seeds
+the preliminary NMF on the concatenated views and nothing else; the integration
+and straightening that follow always start from the data-driven initialization,
+so a difference between two fits is attributable to the starting point alone
+rather than to several randomized stages at once.
+
+It is worth doing. On a synthetic rank-5 problem with three views, a random
+start beat the default in 6 of 8 seeds, 0.235 against 0.253; the worst seed
+reached 0.419. The default is not the best optimum, but a single random fit is
+a gamble, so the value is in best-of-N rather than in one draw.
+
 
 ## Missing values
 
@@ -112,12 +126,14 @@ It is exercised by the automated test run, so it cannot decay unnoticed. Measure
 
 | | 40 scattered outliers | 3 corrupted columns |
 |---|---|---|
-| CIM (default) | **0.0086** | **0.2586** |
-| Huber | 0.5232 | 0.6710 |
-| L21 | 5.6766 | **0.2841** |
-| no polishing | 5.3541 | 0.8507 |
+| CIM (default) | **0.0273** | **0.2586** |
+| Huber | 0.1938 | 0.6710 |
+| L21 | 6.1656 | **0.2841** |
+| no polishing | 5.0664 | 0.8507 |
 
-CIM resists both. L21 weights whole columns, so it handles column corruption and not scattered corruption, which is what it is for. Missing values are refused, since polishing pulls the target toward a mean that has no meaning for an unmeasured entry.
+CIM resists both, and is the only loss here that does: 186x better than no polishing on scattered corruption (= 5.0664 / 0.0273), 3.3x on columns. L21 weights whole columns, so it handles column corruption and not scattered corruption, which is what it is for. Huber is the mirror image, strong on scattered outliers and of little use on columns. Missing values are refused, since polishing pulls the target toward a mean that has no meaning for an unmeasured entry.
+
+The figures come from `tests/test_polish.py`, which pins every seed, so they are exactly what the test run exercises.
 
 ## R interface
 
@@ -130,8 +146,14 @@ install_enainem()      # installs this Python package from PyPI, once
 ```
 
 It provides `ntf()` and `ism()`, carries dimnames through to the results, and
-exposes missing values through `force_all_finite`. See
-[`r-package/README.md`](r-package/README.md).
+exposes missing values through `force_all_finite` and multi-start through
+`init`. Both functions have full help pages, so `?ntf`, `?ism` and
+`help(package = "enainem")` document every argument offline once the package
+is installed. See [`r-package/README.md`](r-package/README.md).
+
+The R package is versioned separately (currently 0.1.0) and is not yet on
+CRAN, which is why it installs from GitHub rather than with
+`install.packages()`.
 
 
 ## Not yet implemented

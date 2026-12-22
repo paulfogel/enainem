@@ -194,3 +194,41 @@ class TestMissingValuesISM(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestIsmRandomInit(unittest.TestCase):
+    """init='random' seeds the preliminary NMF in ISM, and nothing else.
+
+    Before 2.0.1 ISM overwrote ``init`` with 'nndsvd' before the only call
+    that would have read it, so a multi-start over ``random_state`` returned
+    the same fit every time with no warning. The override is now lifted for
+    that one call.
+    """
+
+    @staticmethod
+    def _views(seed=3):
+        rng = np.random.default_rng(seed)
+        shared = rng.exponential(size=(120, 5))
+        return [shared @ rng.exponential(size=(5, p))
+                + 0.4 * rng.random((120, p)) for p in (12, 9, 7)]
+
+    def _errors(self, init, seeds=range(4)):
+        X = self._views()
+        return [float(EnAInem(n_components=5, init=init, random_state=rs)
+                      .fit_transform(X)["relative_error"]) for rs in seeds]
+
+    def test_default_init_ignores_the_seed(self):
+        errors = self._errors("nndsvd")
+        self.assertEqual(len(set(errors)), 1,
+                         f"nndsvd should be deterministic, got {errors}")
+
+    def test_random_init_varies_with_the_seed(self):
+        errors = self._errors("random")
+        self.assertGreater(max(errors) - min(errors), 1e-6,
+                           f"init='random' had no effect, got {errors}")
+
+    def test_a_multi_start_can_beat_the_default(self):
+        # Not a claim that it always does -- only that the search is real.
+        reference = self._errors("nndsvd")[0]
+        best = min(self._errors("random", seeds=range(8)))
+        self.assertLess(best, reference)

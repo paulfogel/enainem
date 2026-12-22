@@ -16,13 +16,23 @@
 #' @param n_embed Dimension of the embedding used internally. Defaults to
 #'   \code{n_components}; a supplied \code{B} is ignored unless the two are
 #'   equal.
+#' @param init Initialization. \code{"nndsvd"}, the default, builds the
+#'   starting point from a truncated SVD of the data; it is deterministic, so
+#'   \code{random_state} has no effect on it. \code{"random"} instead starts
+#'   the preliminary NMF on the concatenated views from random values, which
+#'   makes a multi-start search possible: refit with several values of
+#'   \code{random_state} and keep the best. Only that one step is randomized;
+#'   everything after it runs from the data-driven initialization, so a
+#'   difference between two fits is attributable to the starting point alone.
+#'   Ignored when \code{B} is supplied, which sets the starting point directly.
 #' @param B Optional starting metascores, a matrix with \code{nrow(X[[1]])}
 #'   rows and \code{n_components} columns. Supply this to run the fit from a
-#'   chosen starting point, for instance to assess how stable a solution is
-#'   across many random starts. Without it the fit is deterministic: the
-#'   initialization is built from the data and the backend gives its internal
-#'   SVD a fixed seed, so varying \code{random_state} alone changes nothing.
-#'   Resampling the rows, rather than reseeding, is what explores alternatives.
+#'   chosen starting point, for instance one carried over from another fit.
+#'   With the default \code{init}, the fit is deterministic: the initialization
+#'   is built from the data and the backend gives its internal SVD a fixed
+#'   seed, so varying \code{random_state} alone changes nothing. Supplying
+#'   \code{B}, resampling the rows, or \code{init = "random"} are the three
+#'   ways to explore alternative solutions.
 #' @param update Whether the supplied \code{B} is updated during fitting.
 #'   Ignored when \code{B} is \code{NULL}. Note that this does not hold
 #'   \code{B} exactly fixed: the multiplicative updates inside each view still
@@ -33,7 +43,8 @@
 #'   masked loadings to zero. Requires \code{n_embed == n_components}.
 #' @param tol Convergence tolerance on the scaled projected-gradient violation.
 #' @param max_iter Maximum iterations of the inner coordinate-descent fits.
-#' @param random_state Seed for the random parts of the fit.
+#' @param random_state Seed for the random parts of the fit. Only has an
+#'   effect with \code{init = "random"}.
 #' @param force_all_finite Reject missing values. Set to \code{FALSE} to allow
 #'   \code{NA} entries, which are then excluded from the loss.
 #' @param sparsity_coeff Multiplier applied to the inverse Herfindahl index
@@ -68,11 +79,13 @@
 #'   round(fit$loadings$male, 2)
 #' }
 #' @export
-ism <- function(X, n_components, n_embed = n_components, B = NULL,
+ism <- function(X, n_components, n_embed = n_components,
+                init = c("nndsvd", "random"), B = NULL,
                 update = TRUE, H_mask = NULL, tol = 1e-6, max_iter = 200,
                 random_state = 0, force_all_finite = TRUE,
                 sparsity_coeff = 0.8, verbose = 0) {
   require_backend()
+  init <- match.arg(init)
   check_views(X)
   k <- as_py_int(n_components, "n_components")
   if (k < 1L) stop("`n_components` must be at least 1.", call. = FALSE)
@@ -102,7 +115,7 @@ ism <- function(X, n_components, n_embed = n_components, B = NULL,
   model <- enainem_py$EnAInem(
     n_components   = k,
     n_embed        = as_py_int(n_embed, "n_embed"),
-    init           = if (is.null(B)) "nndsvd" else "custom",
+    init           = if (is.null(B)) init else "custom",
     tol            = tol,
     max_iter       = as_py_int(max_iter, "max_iter"),
     random_state   = as_py_int(random_state, "random_state"),

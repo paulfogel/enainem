@@ -56,7 +56,7 @@ enainem_available <- function() {
 #' }
 #' @export
 install_enainem <- function(envname = NULL, method = "auto", ...) {
-  reticulate::py_install("enainem>=2.0.0", envname = envname,
+  reticulate::py_install("enainem>=2.0.1", envname = envname,
                          method = method, ...)
   invisible(NULL)
 }

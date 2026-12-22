@@ -119,3 +119,21 @@ test_that("a view wholly missing for some rows is refused", {
 
   expect_error(ism(X, n_components = 2, force_all_finite = FALSE))
 })
+
+test_that("init is exposed and random starts vary the fit", {
+  skip_if_not(enainem_available())
+  set.seed(1)
+  shared <- matrix(rexp(80 * 3), 80, 3)
+  X <- lapply(c(9, 7), function(p)
+    shared %*% matrix(rexp(3 * p), 3, p) + matrix(runif(80 * p), 80, p) * 0.4)
+
+  fixed <- vapply(0:2, function(s)
+    ism(X, 3, random_state = s)$relative_error, numeric(1))
+  expect_equal(length(unique(round(fixed, 12))), 1L)
+
+  varied <- vapply(0:2, function(s)
+    ism(X, 3, init = "random", random_state = s)$relative_error, numeric(1))
+  expect_gt(max(varied) - min(varied), 1e-6)
+
+  expect_error(ism(X, 3, init = "nnsvd"), "arg")
+})

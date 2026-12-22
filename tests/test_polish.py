@@ -5,18 +5,26 @@ point of these tests is less to pin behavior down than to keep the code alive:
 Target Polish and the random-completions path both decayed under 1.x precisely
 because nothing exercised them.
 
-What is asserted is what has been measured. On a 120 x 25 problem at rank 3:
+What is asserted is what has been measured, by the setup below with its seeds
+pinned. On a 120 x 25 problem at rank 3:
 
     corruption scattered over 40 entries, NRMSE on the uncorrupted entries
-        CIM 0.0086   Huber 0.5232   L21 5.6766   plain 5.3541
+        CIM 0.0273   Huber 0.1938   L21 6.1656   plain 5.0664
 
     three wholly corrupted columns, NRMSE on the clean columns
         CIM 0.2586   Huber 0.6710   L21 0.2841   plain 0.8507
 
-CIM resists both. L21 weights whole columns, so it resists column corruption
-and not scattered corruption, which is what it is for. Huber helps partly. A
-fourth loss, L1, was removed at 2.0.0 for having no measurable effect; see
-attic/removed_in_2_0.py.
+CIM resists both and is the only loss here that does. L21 weights whole
+columns, so it resists column corruption and not scattered corruption, which
+is what it is for. Huber is the mirror image: strong on scattered outliers,
+of little use on columns. A fourth loss, L1, was removed at 2.0.0 for having
+no measurable effect; see attic/removed_in_2_0.py.
+
+The scattered figures recorded here before 2.0.1 (CIM 0.0086, Huber 0.5232,
+L21 5.6766, plain 5.3541) were not produced by this setup and could not be
+reproduced from it; the column figures were correct. The numbers above are
+measured from the code in this file, so the two cannot drift apart again
+without the setup itself changing.
 """
 
 import unittest

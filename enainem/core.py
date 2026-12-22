@@ -508,9 +508,10 @@ def _fit_coordinate_descent(
     max_iter: int, default=200
         Maximum number of iterations before timing out.
 
-    random_state: , RandomState instance or None, default=0
-        Used when ``init`` ==  'random' and random completions. Pass an int 
-        for reproducible results across multiple function calls.
+    random_state: int, RandomState instance or None, default=0
+        Used when ``init`` == 'random'. Has no effect otherwise: with the
+        default initialization the fit is deterministic. Pass an int for
+        reproducible results across multiple function calls.
    
     verbose: int,  default=0
         The verbosity level.
@@ -992,7 +993,8 @@ def _fit_integrate_sources(
     
     concat, embed, view_ind, n_views = _is_setup(X, H_mask, n_components)
 
-    # Enforce 'nndsvd' init whan calling fit_transform in the context of ism
+    # Enforce 'nndsvd' init when calling fit_transform in the context of ism.
+    # The single exception is the preliminary NMF below; see the comment there.
     original_init = cls.init
     cls.init = 'nndsvd'
     
@@ -1004,7 +1006,22 @@ def _fit_integrate_sources(
 
         original_n_components = cls.n_components
         cls.n_components = n_embed
+        # This preliminary NMF is the one place a random start enters ISM, and
+        # it is deliberately the only one. Everything downstream -- the
+        # integration NTF on embed.X, the straightening loop -- runs from
+        # 'nndsvd' whatever the user asked for, so every difference between two
+        # fits with different random_state traces back to this single NMF.
+        # Randomizing the downstream fits as well reaches lower errors still,
+        # but then nothing in the output says which stage produced the
+        # difference, and a multi-start stops being readable.
+        #
+        # 'nndsvd' remains the default, so results published from the default
+        # path are unaffected: when init != 'random' this branch does nothing
+        # and the call below is identical to what it always was.
+        if original_init == 'random':
+            cls.init = 'random'
         res = cls.fit_transform(concat.X)
+        cls.init = 'nndsvd'
         B = res["B"][0]
         cls.n_components = original_n_components
         concat.H = res["B"][1]
@@ -1159,6 +1176,17 @@ class EnAInem(BaseEstimator):
     init: Literal['random', 'nndsvd', 'custom'], default='nndsvd'
         The method used for the initialization of the NTF decomposition.
 
+        'nndsvd' builds the starting point from a truncated SVD of the data
+        and is deterministic, so ``random_state`` has no effect on it.
+
+        'random' starts from random values, which is what makes a multi-start
+        search possible: refit with several values of ``random_state`` and
+        keep the best. In ISM this seeds the preliminary NMF on the
+        concatenated views and nothing else, so differences between runs are
+        attributable to that one step.
+
+        'custom' takes the starting point from the supplied ``B``.
+
     use_randomized_svd: bool, default=False
         use scikit-learn randomized svd. If False, numpy.linalg.svds is used.
 
@@ -1168,9 +1196,10 @@ class EnAInem(BaseEstimator):
     max_iter: int, default=200
         Maximum number of iterations before timing out.
 
-    random_state: , RandomState instance or None, default=0
-        Used when ``init`` ==  'random' and random completions. Pass an int 
-        for reproducible results across multiple function calls.
+    random_state: int, RandomState instance or None, default=0
+        Used when ``init`` == 'random'. Has no effect otherwise: with the
+        default initialization the fit is deterministic. Pass an int for
+        reproducible results across multiple function calls.
 
     verbose: int,  default=0
         The verbosity level.
