@@ -22,4 +22,12 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install --upgrade pip
       - run: pip install .[dev]
+      # Recorded on every run: enainem imports private scikit-learn interfaces,
+      # so when something breaks later the first question will be which
+      # versions it broke against.
+      - name: Record the resolved environment
+        run: |
+          python -c "import sys, numpy, scipy, sklearn; print(
+            f'python {sys.version.split()[0]}  numpy {numpy.__version__}  '
+            f'scipy {scipy.__version__}  scikit-learn {sklearn.__version__}')"
       - run: pytest tests -q
