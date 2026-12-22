@@ -1,0 +1,5 @@
+# GitHub works out a repository's language by counting bytes, and
+# coxntf_demo.ipynb stores its rendered outputs, which makes the notebooks
+# larger than all the Python in the package put together. Marking them as
+# documentation keeps them in the repository and out of the language bar.
+*.ipynb linguist-documentation
