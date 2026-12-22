@@ -42,8 +42,11 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=7",
+    # Needed by simple_ism.py and simple_ntf.py at the repository root, which
+    # tests/test_simple_ism.py and tests/test_simple_ntf.py import. The package
+    # itself uses neither, so they stay out of the runtime dependencies.
+    "pandas>=2.0",
     "matplotlib>=3.7",
-    "ipython>=8",
 ]
 
 [project.urls]
