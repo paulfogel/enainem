@@ -8,7 +8,7 @@ In machine learning, multi-view data refers to datasets comprising multiple dist
 
 The method is described in Fogel, Geissler, Augé, Boldina and Luta (2024), [doi:10.36922/aih.3427](https://doi.org/10.36922/aih.3427).
 
-![What enAInem provides](figs/enainem_workflow.png)
+<img src="figs/enainem_workflow.png" alt="What enAInem provides" width="500">
 
 ## Installation
 
@@ -38,6 +38,30 @@ print(f"relative_error = {res['relative_error']:.4f}")
 ```
 
 For ISM, `res["B"][0]` holds the shared metascores and `res["B"][1]` the list of per-view mappings.
+
+## Initialization
+
+A non-negative factorization is non-convex, so where it starts matters. NNDSVD
+(Boutsidis and Gallopoulos, 2008) replaces a random start with one built from a
+truncated SVD, and is enAInem's default (`init="nndsvd"`). It is defined for
+matrices only; enAInem generalizes it to tensors of any order.
+
+<img src="figs/nndsvd.png" alt="Tensor-aware NNDSVD initialization" width="300">
+
+The tensor is first unfolded along its largest mode and ordinary NNDSVD applied
+to that matrix, which yields the factor for that mode directly. The remaining
+modes are then unravelled one at a time: each component's column of the second
+factor is reshaped and reduced by a rank-1 SVD, splitting off the next mode and
+leaving the rest to be unravelled in turn. Modes are taken in decreasing size
+by default, which `dim_order` overrides.
+
+The starting point therefore comes from the data rather than from a random
+draw, and a seed is not needed for reproducibility at any meaningful precision:
+the same `random_state` reproduces a fit exactly, and a different one shifts it
+by around 1e-12. That residue is the truncated SVD, which starts from a random
+vector whenever the rank is below the smaller dimension; where the rank equals
+it, a full SVD is used and the result does not depend on the seed at all.
+
 
 ## Missing values
 
