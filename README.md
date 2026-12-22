@@ -94,11 +94,9 @@ It is exercised by the automated test run, so it cannot decay unnoticed. Measure
 
 CIM resists both. L21 weights whole columns, so it handles column corruption and not scattered corruption, which is what it is for. Missing values are refused, since polishing pulls the target toward a mean that has no meaning for an unmeasured entry.
 
-## What is not in version 2
+## Not yet implemented
 
-The ILSM variant of the paper's Section 2.2.1(d) and the projection of new observations of Workflow 2 are not implemented; both are planned extensions.
-
-Code removed at 2.0.0 is preserved, unimported and not runnable as it stands, in [`attic/removed_in_2_0.py`](attic/removed_in_2_0.py), with the reasoning and the measurements for each.
+The ILSM variant of the paper's Section 2.2.1(d) and the projection of new observations of Workflow 2; both are planned extensions.
 
 ## References and credits
 
