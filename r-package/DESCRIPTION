@@ -1,0 +1,29 @@
+Package: enainem
+Type: Package
+Title: Non-Negative Tensor Factorization with Integrated Sources
+Version: 0.1.0
+Authors@R: c(
+    person("Paul", "Fogel", email = "paul_fogel@hotmail.com",
+           role = c("aut", "cre"), comment = c(ORCID = "0000-0002-5398-6622")),
+    person("Christophe", "Geissler", role = "aut"),
+    person("George", "Luta", role = "aut",
+           comment = c(ORCID = "0000-0002-4035-7632")))
+Description: An R interface to the 'enAInem' Python library, which implements
+    non-negative tensor factorization and the Integrated Sources Model (ISM) for
+    multi-view data. ISM factorizes several views that share one mode into a
+    common set of metascores and per-view loadings, so that structure common to
+    the views and structure specific to each can be separated. Row and column
+    names of the supplied matrices are carried through to the results.
+License: MIT + file LICENSE
+Encoding: UTF-8
+SystemRequirements: Python (>= 3.10) with the 'enainem' module (>= 2.0.0)
+Imports:
+    reticulate (>= 1.37)
+Suggests:
+    testthat (>= 3.0.0),
+    knitr,
+    rmarkdown
+Config/testthat/edition: 3
+RoxygenNote: 7.3.1
+URL: https://github.com/paulfogel/enainem
+BugReports: https://github.com/paulfogel/enainem/issues

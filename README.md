@@ -119,6 +119,21 @@ It is exercised by the automated test run, so it cannot decay unnoticed. Measure
 
 CIM resists both. L21 weights whole columns, so it handles column corruption and not scattered corruption, which is what it is for. Missing values are refused, since polishing pulls the target toward a mean that has no meaning for an unmeasured entry.
 
+## R interface
+
+An R package wrapping this one through [reticulate](https://rstudio.github.io/reticulate/) lives in [`r-package/`](r-package).
+
+```r
+remotes::install_github("paulfogel/enainem", subdir = "r-package")
+library(enainem)
+install_enainem()      # installs this Python package from PyPI, once
+```
+
+It provides `ntf()` and `ism()`, carries dimnames through to the results, and
+exposes missing values through `force_all_finite`. See
+[`r-package/README.md`](r-package/README.md).
+
+
 ## Not yet implemented
 
 The ILSM variant of the paper's Section 2.2.1(d) and the projection of new observations of Workflow 2; both are planned extensions.

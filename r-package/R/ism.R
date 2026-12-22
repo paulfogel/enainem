@@ -1,0 +1,168 @@
+#' Integrated Sources Model
+#'
+#' Factorizes several non-negative views that share their first mode into one
+#' set of metascores, common to all views, and one loading matrix per view.
+#' Structure shared between the views is carried by the metascores; structure
+#' specific to a view is carried by that view's loadings.
+#'
+#' @param X A list of numeric, non-negative matrices, one per view, all with
+#'   the same number of rows. Missing values are permitted when
+#'   \code{force_all_finite = FALSE} and are excluded from the loss rather than
+#'   imputed; a row with no observed value in some view is refused, since a
+#'   view that is wholly missing for an observation cannot contribute to it. Row names of the first view label the metascores
+#'   and each view's column names label its loadings. If the list is named,
+#'   those names label the views in the result.
+#' @param n_components Number of components to extract.
+#' @param n_embed Dimension of the embedding used internally. Defaults to
+#'   \code{n_components}; a supplied \code{B} is ignored unless the two are
+#'   equal.
+#' @param B Optional starting metascores, a matrix with \code{nrow(X[[1]])}
+#'   rows and \code{n_components} columns. Supply this to run the fit from a
+#'   chosen starting point, for instance to assess how stable a solution is
+#'   across many random starts. Without it the fit is deterministic: the
+#'   initialization is built from the data and the backend gives its internal
+#'   SVD a fixed seed, so varying \code{random_state} alone changes nothing.
+#'   Resampling the rows, rather than reseeding, is what explores alternatives.
+#' @param update Whether the supplied \code{B} is updated during fitting.
+#'   Ignored when \code{B} is \code{NULL}. Note that this does not hold
+#'   \code{B} exactly fixed: the multiplicative updates inside each view still
+#'   move it, though typically only by a small amount once columns are
+#'   normalized.
+#' @param H_mask Optional list of 0/1 matrices, one per view, each with
+#'   \code{ncol(X[[i]])} rows and \code{n_components} columns, forcing the
+#'   masked loadings to zero. Requires \code{n_embed == n_components}.
+#' @param tol Convergence tolerance on the scaled projected-gradient violation.
+#' @param max_iter Maximum iterations of the inner coordinate-descent fits.
+#' @param random_state Seed for the random parts of the fit.
+#' @param force_all_finite Reject missing values. Set to \code{FALSE} to allow
+#'   \code{NA} entries, which are then excluded from the loss.
+#' @param sparsity_coeff Multiplier applied to the inverse Herfindahl index
+#'   when sparsifying the loadings. Larger values give sparser loadings.
+#' @param verbose Verbosity of the backend: 0 is silent, 2 is most detailed.
+#'
+#' @return An object of class \code{"ism"}: a list with elements
+#'   \code{metascores} (a matrix, rows by components), \code{loadings} (a list
+#'   of matrices, one per view, sites by components), \code{hhii} (the
+#'   effective number of loaded entries per component), \code{relative_error},
+#'   \code{n_components} and \code{n_iter}.
+#'
+#' @references Fogel, P., Geissler, C. and Luta, G. enAInem: non-negative
+#'   tensor factorization for multiway and multi-view data.
+#'
+#' @seealso \code{\link{ntf}} for the single-tensor case,
+#'   \code{\link{install_enainem}} to install the Python backend.
+#'
+#' @examples
+#' if (enainem_available()) {
+#'   set.seed(1)
+#'   shared <- matrix(rexp(60 * 2), 60, 2)
+#'   mk <- function(p, nms) {
+#'     m <- shared %*% matrix(rexp(2 * p), 2, p) + matrix(runif(60 * p), 60, p) * 0.1
+#'     dimnames(m) <- list(paste0("row", 1:60), nms)
+#'     m
+#'   }
+#'   X <- list(male = mk(4, c("lung", "liver", "stomach", "prostate")),
+#'             female = mk(4, c("lung", "liver", "stomach", "ovary")))
+#'   fit <- ism(X, n_components = 2, random_state = 2)
+#'   fit
+#'   round(fit$loadings$male, 2)
+#' }
+#' @export
+ism <- function(X, n_components, n_embed = n_components, B = NULL,
+                update = TRUE, H_mask = NULL, tol = 1e-6, max_iter = 200,
+                random_state = 0, force_all_finite = TRUE,
+                sparsity_coeff = 0.8, verbose = 0) {
+  require_backend()
+  check_views(X)
+  k <- as_py_int(n_components, "n_components")
+  if (k < 1L) stop("`n_components` must be at least 1.", call. = FALSE)
+
+  if (!is.null(B)) {
+    B <- as.matrix(B)
+    if (!identical(dim(B), c(nrow(X[[1]]), k))) {
+      stop("`B` must be ", nrow(X[[1]]), " by ", k, ", but is ",
+           nrow(B), " by ", ncol(B), ".", call. = FALSE)
+    }
+    if (any(B < 0)) stop("`B` must be non-negative.", call. = FALSE)
+  }
+
+  if (!is.null(H_mask)) {
+    if (!is.list(H_mask) || length(H_mask) != length(X)) {
+      stop("`H_mask` must be a list with one matrix per view.", call. = FALSE)
+    }
+    ok <- mapply(function(m, v) identical(dim(as.matrix(m)), c(ncol(v), k)),
+                 H_mask, X)
+    if (!all(ok)) {
+      stop("Each `H_mask` element must have as many rows as its view has ",
+           "columns, and `n_components` columns.", call. = FALSE)
+    }
+    H_mask <- lapply(unname(H_mask), function(m) unname(as.matrix(m)))
+  }
+
+  model <- enainem_py$EnAInem(
+    n_components   = k,
+    n_embed        = as_py_int(n_embed, "n_embed"),
+    init           = if (is.null(B)) "nndsvd" else "custom",
+    tol            = tol,
+    max_iter       = as_py_int(max_iter, "max_iter"),
+    random_state   = as_py_int(random_state, "random_state"),
+    force_all_finite = isTRUE(force_all_finite),
+    sparsity_coeff = sparsity_coeff,
+    verbose        = as_py_int(verbose, "verbose"),
+    H_mask         = H_mask
+  )
+
+  views <- as_view_list(X)
+  res <- if (is.null(B)) {
+    model$fit_transform(views)
+  } else {
+    model$fit_transform(views, B = unname(B), update = isTRUE(update))
+  }
+
+  structure(
+    list(metascores     = label_metascores(res$B[[1]], X),
+         loadings       = label_loadings(res$B[[2]], X),
+         hhii           = stats::setNames(as.integer(res$HHIi),
+                                          component_labels(k)),
+         relative_error = as.numeric(res$relative_error),
+         n_components   = k,
+         n_iter         = as.integer(res$n_iter),
+         call           = match.call()),
+    class = "ism")
+}
+
+#' @describeIn ism Print a short summary of the fit.
+#' @param x An object of class \code{"ism"}.
+#' @param ... Ignored.
+#' @export
+print.ism <- function(x, ...) {
+  cat(sprintf("Integrated Sources Model: %d components, relative error %.4f\n",
+              x$n_components, x$relative_error))
+  cat(sprintf("  shared mode: %d rows\n", nrow(x$metascores)))
+  for (nm in names(x$loadings)) {
+    cat(sprintf("  view %-12s %4d columns\n", nm, nrow(x$loadings[[nm]])))
+  }
+  invisible(x)
+}
+
+#' @describeIn ism Tabulate each component's loading mass by view.
+#' @param object An object of class \code{"ism"}.
+#' @export
+summary.ism <- function(object, ...) {
+  mass <- vapply(object$loadings,
+                 function(h) colSums(abs(h)), numeric(object$n_components))
+  if (is.null(dim(mass))) mass <- matrix(mass, nrow = object$n_components)
+  out <- data.frame(component = component_labels(object$n_components),
+                    hhii = as.integer(object$hhii), mass,
+                    row.names = NULL, check.names = FALSE)
+  names(out)[-(1:2)] <- paste0("mass_", names(object$loadings))
+  structure(list(table = out, fit = object), class = "summary.ism")
+}
+
+#' @export
+print.summary.ism <- function(x, ...) {
+  print(x$fit)
+  cat("\n")
+  print(x$table, row.names = FALSE, digits = 3)
+  invisible(x)
+}
