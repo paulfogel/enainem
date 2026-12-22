@@ -8,15 +8,15 @@ because nothing exercised them.
 What is asserted is what has been measured. On a 120 x 25 problem at rank 3:
 
     corruption scattered over 40 entries, NRMSE on the uncorrupted entries
-        CIM 0.0086   Huber 0.5232   L1 5.3534   L21 5.6766   plain 5.3541
+        CIM 0.0086   Huber 0.5232   L21 5.6766   plain 5.3541
 
     three wholly corrupted columns, NRMSE on the clean columns
-        CIM 0.2586   Huber 0.6710   L1 0.8507   L21 0.2841   plain 0.8507
+        CIM 0.2586   Huber 0.6710   L21 0.2841   plain 0.8507
 
 CIM resists both. L21 weights whole columns, so it resists column corruption
-and not scattered corruption, which is what it is for. Huber helps partly. L1
-tracks the plain solver to four figures in both cases, which is recorded below
-as an expected failure rather than asserted away.
+and not scattered corruption, which is what it is for. Huber helps partly. A
+fourth loss, L1, was removed at 2.0.0 for having no measurable effect; see
+attic/removed_in_2_0.py.
 """
 
 import unittest
@@ -81,20 +81,6 @@ class TestScatteredOutliers(unittest.TestCase):
     def test_huber_helps(self):
         got = _nrmse(self.X, _fit(self.corrupt, "Huber"), self.mask)
         self.assertLess(got, self.plain / 2, "Huber should at least halve the damage")
-
-    @unittest.expectedFailure
-    def test_l1_has_no_effect(self):
-        """L1 tracks the unpolished solver to four figures.
-
-        In ``robust_weights`` the L1 weights are ``1 / (|E| + eps**2)`` with
-        ``eps = X.var() / n_components``, so ``eps**2`` is of order
-        ``(X.var() / k)**2``. Where that dominates the residual the weights are
-        near-constant and the polished target is the data. Whether the scaling
-        is wrong or the test is unrepresentative has not been established, so
-        the gap is recorded rather than asserted away.
-        """
-        got = _nrmse(self.X, _fit(self.corrupt, "L1"), self.mask)
-        self.assertLess(got, self.plain / 2)
 
 
 class TestColumnOutliers(unittest.TestCase):

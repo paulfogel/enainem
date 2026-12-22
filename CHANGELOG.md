@@ -41,12 +41,17 @@ unchanged, and results published with 1.x still reproduce.
   it cannot decay unnoticed, which is what happened to it under 1.x.
 
   Measured for the first time, as NRMSE on uncorrupted entries of a 120 x 25
-  problem at rank 3. With 40 scattered outliers: CIM 0.0086, Huber 0.5232, L1
-  5.3534, L21 5.6766, against 5.3541 unpolished. With 3 wholly corrupted
-  columns: CIM 0.2586, L21 0.2841, Huber 0.6710, L1 0.8507, against 0.8507
-  unpolished. CIM resists both; L21 resists column corruption, which is what a
-  column-wise loss is for. L1 tracks the unpolished solver to four figures in
-  both cases and is recorded as an expected failure.
+  problem at rank 3. With 40 scattered outliers: CIM 0.0086, Huber 0.5232,
+  L21 5.6766, against 5.3541 unpolished. With 3 wholly corrupted columns:
+  CIM 0.2586, L21 0.2841, Huber 0.6710, against 0.8507 unpolished. CIM resists
+  both; L21 resists column corruption, which is what a column-wise loss is for.
+
+- A fourth robust loss, **L1, was removed** for having no measurable effect: it
+  tracked the unpolished solver to four significant figures on both problems
+  (5.3534 against 5.3541, and 0.8507 against 0.8507). The suspected cause is
+  the scale of `eps` in its weights, unconfirmed; the branch and the diagnosis
+  are preserved in `attic/removed_in_2_0.py`. `ROBUST_LOSSES` is now
+  `("CIM", "Huber", "L21")` and `robust_weights` refuses anything else.
 
 - **ISM refuses a wholly missing view.** A row with no observed value in some
   view now raises, naming the view and the rows. Previously such a row was
@@ -108,11 +113,5 @@ unchanged, and results published with 1.x still reproduce.
 
 ### Known limitations
 
-- The L1 robust loss has no measurable effect, tracking the unpolished solver
-  to four figures. In `robust_weights` the L1 weights are `1 / (|E| + eps**2)`
-  with `eps = X.var() / n_components`, so where `eps**2` dominates the
-  residual the weights are near-constant. Whether the scaling is wrong or the
-  test is unrepresentative is not established; recorded as an expected
-  failure.
 - The ILSM variant and the projection of new observations (Workflow 2 of the
   paper) are not implemented.

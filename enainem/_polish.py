@@ -41,15 +41,14 @@ from typing import Tuple, Union
 import numpy as np
 from numpy.typing import NDArray
 
-ROBUST_LOSSES = ("CIM", "Huber", "L1", "L21")
+ROBUST_LOSSES = ("CIM", "Huber", "L21")
 
 
 def robust_weights(X: NDArray, B: list, loss: str = "CIM") -> NDArray:
     """Weights in [0, 1] from the current residual, large where the fit is good.
 
     ``CIM`` (correntropy) and ``Huber`` apply elementwise and work for any
-    number of modes. ``L1`` is elementwise but rescaled globally. ``L21``
-    weights whole columns and assumes a matrix.
+    number of modes. ``L21`` weights whole columns and assumes a matrix.
     """
     from .core import EPSILON, _generate_tensor
 
@@ -67,12 +66,6 @@ def robust_weights(X: NDArray, B: list, loss: str = "CIM") -> NDArray:
         abs_E[abs_E < EPSILON] = EPSILON
         c = np.median(abs_E)
         return np.where(abs_E < c, 1, c / abs_E)
-
-    if loss == "L1":
-        # eps cannot be as small as the float32 epsilon here.
-        eps = X.var() / B[0].shape[1]
-        D = 1 / (np.abs(residual) + eps ** 2)
-        return D / D.max()
 
     # L21: one weight per column, so a matrix only.
     if X.ndim != 2:

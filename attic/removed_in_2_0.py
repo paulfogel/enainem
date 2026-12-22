@@ -284,3 +284,27 @@ def _running_in_notebook():
     except (ImportError, AttributeError):
         return False
     return True
+
+
+# ========================================================================
+# The L1 robust loss, removed from Target Polish at 2.0.0
+# ========================================================================
+#
+# Measured to have no effect at all: it tracked the unpolished solver to four
+# significant figures both against 40 scattered outliers (5.3534 against
+# 5.3541) and against 3 wholly corrupted columns (0.8507 against 0.8507),
+# while CIM reached 0.0086 and 0.2586 on the same two problems.
+#
+# The suspected cause is the scale of eps. The weights go as
+# 1 / (|E| + eps**2) with eps = X.var() / n_components, so eps**2 is of order
+# (X.var() / k)**2; wherever that dominates the residual the weights are
+# near-constant and the "polished" target is just the data. That was never
+# confirmed, and it is equally possible the test problems are unrepresentative
+# of what the loss was meant for. Reviving it means fixing the scaling first
+# and demonstrating an effect second.
+#
+# def _l1_weights(X, B, n_components):
+#     residual = X - _generate_tensor(B)
+#     eps = X.var() / n_components
+#     D = 1 / (np.abs(residual) + eps ** 2)
+#     return D / D.max()

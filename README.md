@@ -83,27 +83,26 @@ It is **not reachable from `EnAInem`** in 2.0.0 and is called directly:
 from enainem._polish import fit_polished_coordinate_descent
 ```
 
-It is exercised on every CI run, so it cannot decay unnoticed. Measured on a 120 x 25 problem at rank 3, as NRMSE on the entries that were *not* corrupted:
+It is exercised by the automated test run, so it cannot decay unnoticed. Measured on a 120 x 25 problem at rank 3, as NRMSE on the entries that were *not* corrupted:
 
 | | 40 scattered outliers | 3 corrupted columns |
 |---|---|---|
 | CIM (default) | **0.0086** | **0.2586** |
 | Huber | 0.5232 | 0.6710 |
 | L21 | 5.6766 | **0.2841** |
-| L1 | 5.3534 | 0.8507 |
 | no polishing | 5.3541 | 0.8507 |
 
-CIM resists both. L21 weights whole columns, so it handles column corruption and not scattered corruption, which is what it is for. L1 tracks the unpolished solver to four figures in both cases; that is recorded as an expected failure in `tests/test_polish.py` rather than asserted away. Missing values are refused, since polishing pulls the target toward a mean that has no meaning for an unmeasured entry.
+CIM resists both. L21 weights whole columns, so it handles column corruption and not scattered corruption, which is what it is for. Missing values are refused, since polishing pulls the target toward a mean that has no meaning for an unmeasured entry.
 
 ## A note on scikit-learn internals
 
-enAInem imports three private scikit-learn interfaces: `_update_cdnmf_fast`, and `_BaseNMF`, `_check_init` and `_update_coordinate_descent` from `_nmf`, plus `_param_validation`. These carry no stability guarantee and have broken twice already, most recently when `force_all_finite` was renamed to `ensure_all_finite` in 1.6 and removed in 1.8. The dependency is capped below scikit-learn 2 as a precaution, and the CI matrix is the real safeguard; a version that fails there should be excluded explicitly rather than silently tolerated.
+enAInem imports three private scikit-learn interfaces: `_update_cdnmf_fast`, and `_BaseNMF`, `_check_init` and `_update_coordinate_descent` from `_nmf`, plus `_param_validation`. These carry no stability guarantee and have broken twice already, most recently when `force_all_finite` was renamed to `ensure_all_finite` in 1.6 and removed in 1.8. The dependency is capped below scikit-learn 2 as a precaution, but the real safeguard is the automated test run on every push, which builds the package against Python 3.10 through 3.13 and records the scikit-learn version it resolved. A version that fails there should be excluded explicitly rather than silently tolerated.
 
 ## What is not in version 2
 
-**Random completions**, the former missing-value path, was removed in 2.0.0, together with the notebook guard that disabled its parallelism. It is superseded by the weighted solver above, and was measured to be an expensive way of computing mean imputation. The code is preserved, unimported, in [`attic/removed_in_2_0.py`](attic/removed_in_2_0.py), with the measurements that decided it.
-
 The ILSM variant of the paper's Section 2.2.1(d) and the projection of new observations of Workflow 2 are not implemented; both are planned extensions.
+
+Code removed at 2.0.0 is preserved, unimported and not runnable as it stands, in [`attic/removed_in_2_0.py`](attic/removed_in_2_0.py), with the reasoning and the measurements for each.
 
 ## References and credits
 
