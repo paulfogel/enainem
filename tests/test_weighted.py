@@ -1,0 +1,196 @@
+"""Tests for factorization with missing values (weighted fast-HALS).
+
+The contract under test: entries marked NaN contribute nothing to the loss, are
+never imputed, and the factors recover them about as well as if they had been
+observed. Complete data must keep the existing code path untouched, so that
+results published before this change still reproduce.
+"""
+
+import unittest
+import warnings
+
+import numpy as np
+
+from enainem import EnAInem
+from enainem import _weighted
+
+
+def _factors(shape, n_components, seed):
+    rng = np.random.default_rng(seed)
+    return [np.maximum(rng.exponential(size=(n, n_components)), 0) for n in shape]
+
+
+def _build(shape, n_components, seed=3, noise=0.02):
+    F = _factors(shape, n_components, seed)
+    if len(shape) == 2:
+        X = np.einsum("ik,jk->ij", *F)
+    else:
+        X = np.einsum("ik,jk,lk->ijl", *F)
+    rng = np.random.default_rng(seed + 1)
+    return np.maximum(X + noise * X.mean() * rng.random(shape), 0), F
+
+
+def _reconstruct(B):
+    B = [np.asarray(b) for b in B]
+    if len(B) == 2:
+        return np.einsum("ik,jk->ij", *B)
+    return np.einsum("ik,jk,lk->ijl", *B)
+
+
+def _nrmse(truth, fitted, where):
+    return np.sqrt(((truth[where] - fitted[where]) ** 2).mean()) / truth[where].std()
+
+
+def _fit(X, n_components, **kw):
+    kw.setdefault("force_all_finite", False)
+    kw.setdefault("random_state", 0)
+    kw.setdefault("max_iter", 300)
+    kw.setdefault("verbose", 0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return EnAInem(n_components=n_components, **kw).fit_transform(X)
+
+
+class TestCompleteDataUnchanged(unittest.TestCase):
+    """Complete data must not touch the weighted path."""
+
+    def test_identical_with_and_without_the_force_flag(self):
+        X, _ = _build((120, 30), 3)
+        a = _fit(X, 3, force_all_finite=True)
+        b = _fit(X, 3, force_all_finite=False)
+        self.assertAlmostEqual(
+            a["relative_error"], b["relative_error"], places=12,
+            msg="complete data diverged between the two validation settings",
+        )
+
+    def test_nan_is_still_rejected_when_asked_for(self):
+        X, _ = _build((60, 20), 3)
+        X[0, 0] = np.nan
+        with self.assertRaises(ValueError):
+            _fit(X, 3, force_all_finite=True)
+
+
+class TestMissingValuesNMF(unittest.TestCase):
+
+    def test_held_out_entries_are_recovered(self):
+        X, _ = _build((300, 40), 4)
+        for frac in (0.05, 0.20, 0.40):
+            with self.subTest(missing=frac):
+                rng = np.random.default_rng(11)
+                held = rng.random(X.shape) < frac
+                Xn = X.copy()
+                Xn[held] = np.nan
+                res = _fit(Xn, 4)
+                fitted = _reconstruct(res["B"])
+                self.assertLess(
+                    _nrmse(X, fitted, held), 0.05,
+                    msg=f"poor recovery of held-out entries at {frac:.0%} missing",
+                )
+
+    def test_no_nan_reaches_the_factors(self):
+        X, _ = _build((80, 25), 3)
+        rng = np.random.default_rng(5)
+        X[rng.random(X.shape) < 0.25] = np.nan
+        for b in _fit(X, 3)["B"]:
+            self.assertFalse(np.isnan(np.asarray(b)).any())
+
+    def test_reported_error_ignores_missing_entries(self):
+        """A fit on complete data and one on the same data with entries hidden
+        should report comparable error, since the hidden ones are not scored."""
+        X, _ = _build((200, 30), 3)
+        full = _fit(X, 3)["relative_error"]
+        rng = np.random.default_rng(7)
+        Xn = X.copy()
+        Xn[rng.random(X.shape) < 0.15] = np.nan
+        self.assertLess(abs(_fit(Xn, 3)["relative_error"] - full), 0.05)
+
+    def test_three_way_tensor(self):
+        T, _ = _build((60, 20, 10), 3)
+        rng = np.random.default_rng(12)
+        held = rng.random(T.shape) < 0.10
+        Tn = T.copy()
+        Tn[held] = np.nan
+        fitted = _reconstruct(_fit(Tn, 3)["B"])
+        self.assertLess(_nrmse(T, fitted, held), 0.05)
+
+
+class TestFormulationsAgree(unittest.TestCase):
+    """The sparse-correction and residual forms solve the same problem."""
+
+    def test_same_answer_either_side_of_the_dispatch(self):
+        X, _ = _build((100, 30), 3)
+        rng = np.random.default_rng(13)
+        X[rng.random(X.shape) < 0.10] = np.nan
+        original = _weighted.SPARSE_MAX_MISSING
+        try:
+            _weighted.SPARSE_MAX_MISSING = 1.0        # force the sparse form
+            sparse = _fit(X, 3)["relative_error"]
+            _weighted.SPARSE_MAX_MISSING = 0.0        # force the residual form
+            residual = _fit(X, 3)["relative_error"]
+        finally:
+            _weighted.SPARSE_MAX_MISSING = original
+        self.assertAlmostEqual(sparse, residual, places=10)
+
+
+class TestMissingValuesISM(unittest.TestCase):
+
+    @staticmethod
+    def _views(seed=4, widths=(30, 25), n_rows=200, n_components=4):
+        rng = np.random.default_rng(seed)
+        B = np.maximum(rng.exponential(size=(n_rows, n_components)), 0)
+        out = []
+        for w in widths:
+            H = np.maximum(rng.exponential(size=(w, n_components)), 0)
+            V = B @ H.T
+            out.append(np.maximum(V + 0.02 * V.mean() * rng.random(V.shape), 0))
+        return out
+
+    def test_scattered_missingness_degrades_gracefully(self):
+        views = self._views()
+        base = _fit(views, 4)["relative_error"]
+        noisy = [v.copy() for v in views]
+        rng = np.random.default_rng(6)
+        noisy[0][rng.random(noisy[0].shape) < 0.20] = np.nan
+        got = _fit(noisy, 4)["relative_error"]
+        self.assertLess(got, base + 0.15, "20% missing should not wreck the fit")
+
+    def test_no_nan_reaches_the_ism_output(self):
+        views = self._views()
+        noisy = [v.copy() for v in views]
+        rng = np.random.default_rng(8)
+        noisy[1][rng.random(noisy[1].shape) < 0.15] = np.nan
+        res = _fit(noisy, 4)
+        self.assertFalse(np.isnan(np.asarray(res["B"][0])).any())
+        for h in res["B"][1]:
+            self.assertFalse(np.isnan(np.asarray(h)).any())
+
+    def test_a_whole_missing_block_is_refused(self):
+        """Rows unmeasured in one view are rejected, not silently collapsed.
+
+        The embedding of Unit 3 has no notion of a mask, so such rows would be
+        driven to zero, the tensor of Unit 4 would read the zeros as measured,
+        and the view's whole slice would collapse -- giving a fit worse than
+        mean-filling while reporting a plausible-looking error. A view that is
+        wholly missing for an observation has nothing to contribute to it, so
+        the fit stops instead.
+        """
+        views = self._views()
+        noisy = [v.copy() for v in views]
+        noisy[1][:60, :] = np.nan
+        with self.assertRaises(ValueError) as caught:
+            _fit(noisy, 4)
+        message = str(caught.exception)
+        self.assertIn("60 of 200", message)
+        self.assertIn("X[1]", message)
+
+    def test_scattered_missingness_is_still_allowed(self):
+        """The guard must not catch ordinary scattered missing values."""
+        views = self._views()
+        noisy = [v.copy() for v in views]
+        rng = np.random.default_rng(14)
+        noisy[1][rng.random(noisy[1].shape) < 0.30] = np.nan
+        self.assertFalse(np.isnan(np.asarray(_fit(noisy, 4)["B"][0])).any())
+
+
+if __name__ == "__main__":
+    unittest.main()

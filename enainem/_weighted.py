@@ -1,0 +1,244 @@
+"""Weighted fast-HALS: factorization with missing values and no imputation.
+
+Minimizes
+
+    || M * (X - [[B_0, ..., B_{n-1}]]) ||_F^2
+
+with M the 0/1 indicator of the observed entries, so missing values contribute
+nothing to the loss. Nothing is filled in, and the factors are never asked to
+explain a value that was not measured.
+
+Why the unweighted solver cannot do this
+----------------------------------------
+Unweighted HALS updates column r of mode d with
+
+    b <- max(0, b + (XHt[:,r] - B HHt[:,r]) / HHt[r,r])
+
+where HHt = H^T H is shared by every row, so the denominator is a scalar. Under
+a mask the normal equations no longer factor through the Gram matrix: the
+curvature seen by row i is sum_j M[i,j] H[j,r]^2, which differs from row to
+row. That row-dependent denominator is the whole of the difference; the
+alternating structure and the projection onto the non-negative orthant are
+unchanged.
+
+Two equivalent formulations
+---------------------------
+Both are implemented, because their costs behave oppositely in the fraction of
+data missing, and they agree to machine precision.
+
+`sparse`, used when little is missing. Writing M = 1 - Z with Z the indicator
+of the *missing* entries splits the normal equations into the dense terms the
+unweighted solver already computes and a correction summed over missing entries
+alone:
+
+    num[i] = X0Ht[i,r] - (B HtH)[i,r] + sum_{j in Z_i} (B H^T)[i,j] H[j,r]
+    den[i] = HtH[r,r]                 - sum_{j in Z_i} H[j,r]^2
+
+Both corrections vanish when nothing is missing, so the cost of handling
+missing data is proportional to how much is missing rather than to the size of
+the data.
+
+`residual`, used when much is missing. The masked residual is carried
+explicitly and corrected by a rank-1 update after each component, which costs
+the same whatever the mask contains.
+
+Relation to the published algorithm
+-----------------------------------
+This changes no result obtained on complete data: with no missing entries the
+caller keeps the existing Cython path, which is left untouched.
+"""
+
+import warnings
+from typing import Tuple, Union
+
+import numpy as np
+from numpy.typing import NDArray
+from sklearn.utils.validation import check_random_state
+
+# Above this fraction of missing entries the `sparse` correction stops being
+# sparse and the `residual` form is cheaper. Measured near 0.15 on a
+# 4894 x 111 problem at rank 10; the crossover is flat, so the exact value
+# matters little.
+SPARSE_MAX_MISSING = 0.15
+
+
+def _unfold(T: NDArray, dim: int) -> NDArray:
+    """Mode-`dim` unfolding, matching the convention of _fit_coordinate_descent."""
+    order = [dim] + [i for i in range(T.ndim) if i != dim]
+    return np.reshape(np.transpose(T, order), (T.shape[dim], -1))
+
+
+def _others_khatri_rao(B: list, dim: int) -> NDArray:
+    """Khatri-Rao product of every factor but `dim`, in unfolding order."""
+    from functools import reduce
+
+    from scipy.linalg import khatri_rao
+
+    rest = [B[i] for i in range(len(B)) if i != dim]
+    return rest[0] if len(rest) == 1 else reduce(khatri_rao, rest)
+
+
+def fit_weighted_coordinate_descent(
+    X: NDArray,
+    B: list[NDArray],
+    update: list[bool],
+    l1_reg: NDArray,
+    l2_reg: NDArray,
+    tol: float,
+    max_iter: int,
+    random_state: Union[int, None],
+    verbose: int,
+) -> Tuple[list[NDArray], int, float, float]:
+    """Fast-HALS on the observed entries of `X`.
+
+    Signature and return value match `_fit_coordinate_descent`, minus the
+    target-polish arguments: polishing rescales X toward its mean, which is not
+    defined for entries that were never measured.
+
+    Parameters
+    ----------
+    X : ndarray
+        Data, with missing entries marked by NaN.
+
+    Returns
+    -------
+    B, n_iter, scaled_violation, relative_error
+        `relative_error` is computed over the observed entries only.
+    """
+    from .core import EPSILON, _ensure_minimum, _generate_tensor
+
+    n_dims = X.ndim
+    n_components = B[0].shape[1]
+    B = [np.ascontiguousarray(b, dtype=np.float64) for b in B]
+    rng = check_random_state(random_state)
+    shuffle = False
+
+    observed = ~np.isnan(X)
+    M = observed.astype(np.float64)
+    X0 = np.where(observed, X, 0.0)
+    n_missing = X.size - int(observed.sum())
+    if verbose >= 1:
+        print(
+            f"Applying weighted fast hals "
+            f"({n_missing} missing of {X.size}, "
+            f"{100 * n_missing / X.size:.1f}%)..."
+        )
+
+    # Normalize components prior to the updating loop, as on the dense path but
+    # over observed entries only.
+    avg = (np.nanmean(X) / n_components) ** (1 / n_dims)
+    for dim in range(n_dims - 1):
+        temp = _ensure_minimum(np.mean(B[dim], axis=0), EPSILON) / avg
+        B[dim] /= temp
+        B[-1] *= temp
+    B[-1] *= np.nanmean(X) / max(np.mean(_generate_tensor(B)), EPSILON)
+
+    X_dims = [_unfold(X0, d) for d in range(n_dims)]
+    M_dims = [_unfold(M, d) for d in range(n_dims)]
+    miss = [np.nonzero(m == 0) for m in M_dims]
+    use_sparse = n_missing <= SPARSE_MAX_MISSING * X.size
+
+    # A slice with no observed entry leaves its row of that mode's factor
+    # undetermined: every component's denominator is zero, so the row keeps
+    # whatever the initialization gave it. The rest of the fit is unaffected,
+    # so this is a warning rather than an error. ISM refuses the analogous
+    # case outright, where it collapses a whole view.
+    for dim in range(n_dims):
+        blank = ~observed.any(axis=tuple(d for d in range(n_dims) if d != dim))
+        if blank.any():
+            warnings.warn(
+                f"{int(blank.sum())} of {blank.size} entries along mode {dim} "
+                "have no observed value; their factor rows are undetermined and "
+                "keep their initial values.",
+                UserWarning,
+            )
+
+    norm_X = max(np.linalg.norm(X0), EPSILON)
+    violation_init = None
+    scaled_violation = 0.0
+
+    for n_iter in range(1, max_iter + 1):
+        violation = 0.0
+        for dim in range(n_dims):
+            if not update[dim]:
+                continue
+            H = _others_khatri_rao(B, dim)
+            Xd, Md = X_dims[dim], M_dims[dim]
+            n = Xd.shape[0]
+            order = rng.permutation(n_components) if shuffle else range(n_components)
+
+            if use_sparse:
+                rows, cols = miss[dim]
+                X0Ht = Xd @ H
+                HtH = H.T @ H
+                any_missing = rows.size > 0
+                if any_missing:
+                    # Gathered once per sweep rather than once per component.
+                    Hc = H[cols]
+                    # The denominator correction does not involve B, so every
+                    # component's is accumulated in a single pass.
+                    den_corr = np.stack(
+                        [
+                            np.bincount(rows, weights=Hc[:, j] ** 2, minlength=n)
+                            for j in range(n_components)
+                        ],
+                        axis=1,
+                    )
+                    # (B H^T) at the missing entries, kept current below.
+                    bh = np.einsum("ik,ik->i", B[dim][rows], Hc)
+                for r in order:
+                    num = X0Ht[:, r] - B[dim] @ HtH[:, r]
+                    den = HtH[r, r] + l2_reg[dim]
+                    if any_missing:
+                        hc = Hc[:, r]
+                        num = num + np.bincount(rows, weights=bh * hc, minlength=n)
+                        den = den - den_corr[:, r]
+                    b_old = B[dim][:, r].copy()
+                    grad = -num + l1_reg[dim] + l2_reg[dim] * b_old
+                    pg = np.where(b_old > 0, grad, np.minimum(grad, 0.0))
+                    violation += np.abs(pg).sum()
+                    b_new = np.maximum(
+                        b_old - grad / np.maximum(den, EPSILON), 0.0
+                    )
+                    B[dim][:, r] = b_new
+                    if any_missing:
+                        # Only column r moved, so the stored inner product is
+                        # corrected rather than recomputed.
+                        bh += (b_new - b_old)[rows] * hc
+            else:
+                # Masked residual for this unfolding, kept current in the loop.
+                R = Md * (Xd - B[dim] @ H.T)
+                buf = np.empty_like(R)
+                h2 = H * H
+                for r in order:
+                    h = H[:, r]
+                    num = R @ h
+                    den = Md @ h2[:, r] + l2_reg[dim]
+                    b_old = B[dim][:, r].copy()
+                    grad = -num + l1_reg[dim] + l2_reg[dim] * b_old
+                    pg = np.where(b_old > 0, grad, np.minimum(grad, 0.0))
+                    violation += np.abs(pg).sum()
+                    b_new = np.maximum(
+                        b_old - grad / np.maximum(den, EPSILON), 0.0
+                    )
+                    delta = b_new - b_old
+                    if np.any(delta):
+                        np.outer(delta, h, out=buf)
+                        buf *= Md
+                        R -= buf
+                        B[dim][:, r] = b_new
+
+        if n_iter == 1:
+            violation_init = violation
+            if violation_init == 0:
+                break
+        scaled_violation = violation / max(violation_init, EPSILON)
+        if verbose >= 2:
+            print(f"iteration {n_iter}, violation {scaled_violation:.6f}")
+        if scaled_violation <= tol:
+            if verbose >= 1:
+                print(f"Converged at iteration {n_iter}")
+            break
+
+    relative_error = np.linalg.norm(M * (X0 - _generate_tensor(B))) / norm_X
+    return (B, n_iter, scaled_violation, relative_error)

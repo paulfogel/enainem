@@ -1,0 +1,131 @@
+# enAInem
+
+**enAInem** (pronounced /ɪˈneɪnəm/) decomposes non-negative multiway arrays and multi-view data into rank-1 non-negative tensors.
+
+## Motivation
+
+In machine learning, multi-view data refers to datasets comprising multiple distinct attribute sets ("views") for the same set of observations. When these views share the same attributes but are observed in different contexts, the data can be represented as a tensor. **enAInem** performs tensor decomposition by Non-Negative Tensor Factorization (NTF), and integrates heterogeneous multi-view data into a shared latent space through the *Integrated Sources Model* (ISM).
+
+The method is described in Fogel, Geissler, Augé, Boldina and Luta (2024), [doi:10.36922/aih.3427](https://doi.org/10.36922/aih.3427).
+
+## Installation
+
+```bash
+pip install .
+```
+
+Development tools, including the test suite:
+
+```bash
+pip install .[dev]
+```
+
+Requires Python 3.10 or later, with NumPy, SciPy and scikit-learn.
+
+## Usage
+
+The API follows `scikit-learn` conventions. Create an instance, then call `fit_transform`; the input type routes the call, a multiway array to NTF and a list of views to ISM.
+
+```python
+from enainem import EnAInem
+
+model = EnAInem(n_components=n_components)
+res = model.fit_transform(X)
+B = res["B"]
+print(f"relative_error = {res['relative_error']:.4f}")
+```
+
+For ISM, `res["B"][0]` holds the shared metascores and `res["B"][1]` the list of per-view mappings.
+
+## Missing values
+
+Entries marked `NaN` are supported, and are **excluded from the loss rather than imputed**: the factorization minimizes
+
+```
+|| M * (X - [[B_0, ..., B_n]]) ||_F^2
+```
+
+over the observed entries, with `M` the observed-value indicator. Nothing is filled in, and the factors are never asked to explain a value that was not measured.
+
+```python
+model = EnAInem(n_components=4, force_all_finite=False)
+res = model.fit_transform(X_with_nans)
+```
+
+`force_all_finite` defaults to `True`, so missing values must be opted into. The reported `relative_error` is computed over observed entries only.
+
+The implementation is a weighted variant of fast-HALS. Under a mask the normal equations no longer factor through the Gram matrix, since the curvature seen by each row depends on which of its entries were observed; the row-dependent denominator is the only change to the update. Two equivalent formulations are used, a correction summed over missing entries when few are missing and an explicit masked residual when many are, dispatched on the missing fraction. Complete data takes the unweighted path and is unaffected.
+
+**ISM refuses a wholly missing view.** Scattered missingness is handled throughout. A row with *no* observed value in some view is rejected with an error naming the view and the rows, rather than fitted: the embedding step has no notion of a mask, so such a row would be driven to zero, the tensor would then read the zeros as measured, and that view's contribution would collapse — producing a fit worse than mean-filling while reporting a plausible error. A view that is wholly missing for an observation has nothing to contribute to it, so drop the rows or drop the view.
+
+NTF is more permissive: an entirely unobserved slice there leaves only that factor row undetermined, which is a warning rather than an error.
+
+## Restricting view mappings
+
+`H_mask` restricts each view's mapping to attributes of interest, as a list of 0/1 arrays, one per view, each shaped `(n_attributes_in_view, n_components)`. Zeros mark attributes that a component may not load on. The mask is re-applied after the components are mixed during straightening, so the zeros hold for the whole fit rather than only at initialization.
+
+## Examples
+
+Two scripts in the root directory:
+
+- `simple_ntf.py` generates a tensor from random basis vectors, adds noise, and recovers the basis with `fit_transform`.
+- `simple_ism.py` generates a matrix, builds a second view by permuting its columns and adding noise, and applies `fit_transform` to the pair to recover the shared structure.
+
+## Outlier resistance: Target Polish
+
+[Target Polish](https://www.advestis.com/post/the-target-polish-a-new-approach-to-outlier-resistant-non-negative-matrix-and-tensor-factorization) modifies the *target* rather than the loss. A weight in [0, 1] is derived from the current residual by a robust loss, and the data is pulled toward its mean where the residual is large; ordinary fast-HALS then runs against that polished target, so the fast kernel is used unchanged. A second stage refits against the true data under weighted multiplicative rules with the weights held fixed.
+
+It lives in `enainem/_polish.py` as a solver of its own. In 1.x it was interleaved with the ordinary solver, which made both harder to read; the two are now separate, at the cost of one duplicated loop, and the ordinary path contains no polish code at all.
+
+It is **not reachable from `EnAInem`** in 2.0.0 and is called directly:
+
+```python
+from enainem._polish import fit_polished_coordinate_descent
+```
+
+It is exercised on every CI run, so it cannot decay unnoticed. Measured on a 120 x 25 problem at rank 3, as NRMSE on the entries that were *not* corrupted:
+
+| | 40 scattered outliers | 3 corrupted columns |
+|---|---|---|
+| CIM (default) | **0.0086** | **0.2586** |
+| Huber | 0.5232 | 0.6710 |
+| L21 | 5.6766 | **0.2841** |
+| L1 | 5.3534 | 0.8507 |
+| no polishing | 5.3541 | 0.8507 |
+
+CIM resists both. L21 weights whole columns, so it handles column corruption and not scattered corruption, which is what it is for. L1 tracks the unpolished solver to four figures in both cases; that is recorded as an expected failure in `tests/test_polish.py` rather than asserted away. Missing values are refused, since polishing pulls the target toward a mean that has no meaning for an unmeasured entry.
+
+## A note on scikit-learn internals
+
+enAInem imports three private scikit-learn interfaces: `_update_cdnmf_fast`, and `_BaseNMF`, `_check_init` and `_update_coordinate_descent` from `_nmf`, plus `_param_validation`. These carry no stability guarantee and have broken twice already, most recently when `force_all_finite` was renamed to `ensure_all_finite` in 1.6 and removed in 1.8. The dependency is capped below scikit-learn 2 as a precaution, and the CI matrix is the real safeguard; a version that fails there should be excluded explicitly rather than silently tolerated.
+
+## What is not in version 2
+
+**Random completions**, the former missing-value path, was removed in 2.0.0, together with the notebook guard that disabled its parallelism. It is superseded by the weighted solver above, and was measured to be an expensive way of computing mean imputation. The code is preserved, unimported, in [`attic/removed_in_2_0.py`](attic/removed_in_2_0.py), with the measurements that decided it.
+
+The ILSM variant of the paper's Section 2.2.1(d) and the projection of new observations of Workflow 2 are not implemented; both are planned extensions.
+
+## References and credits
+
+If you use **enAInem**, please cite:
+
+- **Fogel, P., Geissler, C., Augé, F., Boldina, G., & Luta, G.** (2024).
+  Integrated sources model: A new space-learning model for heterogeneous multi-view data reduction, visualization, and clustering.
+  *Artificial Intelligence in Health*. https://doi.org/10.36922/aih.3427
+
+- **Cichocki, A., & Phan, A.** (2009).
+  Fast Local Algorithms for Large Scale Nonnegative Matrix and Tensor Factorizations.
+  *IEICE Trans. Fundam. Electron. Commun. Comput. Sci.*, 92-A, 708–721.
+  https://doi.org/10.1587/transfun.E92.A.708
+
+enAInem extends `BaseEstimator` from scikit-learn and uses its coordinate-descent kernels for the fast-HALS algorithm.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+## Authors
+
+- **Paul Fogel**
+- **Christophe Geissler**
+- **George Luta**
