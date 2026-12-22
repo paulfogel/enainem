@@ -60,3 +60,16 @@ test_that("missing entries are fitted rather than imputed", {
   expect_lt(nrmse, 0.1)
   expect_false(any(is.na(fitted)))
 })
+
+test_that("nndsvd ignores the seed and random does not", {
+  skip_without_backend()
+  set.seed(8)
+  X <- array(rexp(60 * 10 * 3), dim = c(60, 10, 3))
+  err <- function(...) ntf(X, n_components = 3, ...)$relative_error
+
+  # The default initialization is built from the data, so reseeding changes
+  # nothing. That is what makes "random" the one worth varying.
+  expect_equal(err(random_state = 0), err(random_state = 999))
+  expect_false(isTRUE(all.equal(err(init = "random", random_state = 0),
+                                err(init = "random", random_state = 999))))
+})

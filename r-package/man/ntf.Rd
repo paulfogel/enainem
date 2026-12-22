@@ -8,6 +8,7 @@
 ntf(
   X,
   n_components,
+  init = c("nndsvd", "random"),
   tol = 1e-06,
   max_iter = 200,
   random_state = 0,
@@ -25,11 +26,18 @@ Dimnames, where present, label the corresponding loading matrix.}
 
 \item{n_components}{Number of components to extract.}
 
+\item{init}{Initialization. \code{"nndsvd"}, the default, builds the
+starting point from a truncated SVD of the data; it is deterministic, so
+\code{random_state} has no effect on it. \code{"random"} starts from
+random values instead, which is what makes a multi-start search possible:
+refit with several values of \code{random_state} and keep the best.}
+
 \item{tol}{Convergence tolerance on the scaled projected-gradient violation.}
 
 \item{max_iter}{Maximum iterations of the coordinate-descent fit.}
 
-\item{random_state}{Seed for the random parts of the fit.}
+\item{random_state}{Seed for the random parts of the fit. Only has an effect
+with \code{init = "random"}.}
 
 \item{force_all_finite}{Reject missing values. Set to \code{FALSE} to allow
 \code{NA} entries, which are then excluded from the loss. An entry of a

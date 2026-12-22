@@ -11,7 +11,13 @@
 #' @param n_components Number of components to extract.
 #' @param tol Convergence tolerance on the scaled projected-gradient violation.
 #' @param max_iter Maximum iterations of the coordinate-descent fit.
-#' @param random_state Seed for the random parts of the fit.
+#' @param init Initialization. \code{"nndsvd"}, the default, builds the
+#'   starting point from a truncated SVD of the data; it is deterministic, so
+#'   \code{random_state} has no effect on it. \code{"random"} starts from
+#'   random values instead, which is what makes a multi-start search possible:
+#'   refit with several values of \code{random_state} and keep the best.
+#' @param random_state Seed for the random parts of the fit. Only has an effect
+#'   with \code{init = "random"}.
 #' @param force_all_finite Reject missing values. Set to \code{FALSE} to allow
 #'   \code{NA} entries, which are then excluded from the loss. An entry of a
 #'   mode with no observed value at all leaves that row of its loading matrix
@@ -32,9 +38,11 @@
 #'   fit
 #' }
 #' @export
-ntf <- function(X, n_components, tol = 1e-6, max_iter = 200,
-                random_state = 0, force_all_finite = TRUE, verbose = 0) {
+ntf <- function(X, n_components, init = c("nndsvd", "random"), tol = 1e-6,
+                max_iter = 200, random_state = 0, force_all_finite = TRUE,
+                verbose = 0) {
   require_backend()
+  init <- match.arg(init)
   if (!is.numeric(X) || is.null(dim(X))) {
     stop("`X` must be a numeric array or matrix.", call. = FALSE)
   }
@@ -46,6 +54,7 @@ ntf <- function(X, n_components, tol = 1e-6, max_iter = 200,
 
   model <- enainem_py$EnAInem(
     n_components  = k,
+    init          = init,
     tol           = tol,
     max_iter      = as_py_int(max_iter, "max_iter"),
     random_state  = as_py_int(random_state, "random_state"),
