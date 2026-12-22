@@ -8,7 +8,7 @@ In machine learning, multi-view data refers to datasets comprising multiple dist
 
 The method is described in Fogel, Geissler, Augé, Boldina and Luta (2024), [doi:10.36922/aih.3427](https://doi.org/10.36922/aih.3427).
 
-<img src="figs/enainem_workflow.png" alt="What enAInem provides" width="500">
+<img src="https://raw.githubusercontent.com/paulfogel/enainem/main/figs/enainem_workflow.png" alt="What enAInem provides" width="500">
 
 ## Installation
 
@@ -46,7 +46,7 @@ A non-negative factorization is non-convex, so where it starts matters. NNDSVD
 truncated SVD, and is enAInem's default (`init="nndsvd"`). It is defined for
 matrices only; enAInem generalizes it to tensors of any order.
 
-<img src="figs/nndsvd.png" alt="Tensor-aware NNDSVD initialization" width="300">
+<img src="https://raw.githubusercontent.com/paulfogel/enainem/main/figs/nndsvd.png" alt="Tensor-aware NNDSVD initialization" width="300">
 
 The tensor is first unfolded along its largest mode and ordinary NNDSVD applied
 to that matrix, which yields the factor for that mode directly. The remaining
