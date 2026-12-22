@@ -8,6 +8,8 @@ In machine learning, multi-view data refers to datasets comprising multiple dist
 
 The method is described in Fogel, Geissler, Augé, Boldina and Luta (2024), [doi:10.36922/aih.3427](https://doi.org/10.36922/aih.3427).
 
+![What enAInem provides](figs/enainem_workflow.png)
+
 ## Installation
 
 ```bash
