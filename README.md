@@ -20,7 +20,7 @@ Development tools, including the test suite:
 pip install .[dev]
 ```
 
-Requires Python 3.10 or later, with NumPy, SciPy and scikit-learn.
+Requires Python 3.10 or later, with NumPy, SciPy and scikit-learn. The scikit-learn requirement is capped below 2.0: enAInem builds on several of its internals, so a new major version is assumed incompatible until tested.
 
 ## Usage
 
@@ -93,10 +93,6 @@ It is exercised by the automated test run, so it cannot decay unnoticed. Measure
 | no polishing | 5.3541 | 0.8507 |
 
 CIM resists both. L21 weights whole columns, so it handles column corruption and not scattered corruption, which is what it is for. Missing values are refused, since polishing pulls the target toward a mean that has no meaning for an unmeasured entry.
-
-## A note on scikit-learn internals
-
-enAInem imports three private scikit-learn interfaces: `_update_cdnmf_fast`, and `_BaseNMF`, `_check_init` and `_update_coordinate_descent` from `_nmf`, plus `_param_validation`. These carry no stability guarantee and have broken twice already, most recently when `force_all_finite` was renamed to `ensure_all_finite` in 1.6 and removed in 1.8. The dependency is capped below scikit-learn 2 as a precaution, but the real safeguard is the automated test run on every push, which builds the package against Python 3.10 through 3.13 and records the scikit-learn version it resolved. A version that fails there should be excluded explicitly rather than silently tolerated.
 
 ## What is not in version 2
 

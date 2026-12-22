@@ -44,6 +44,31 @@ from sklearn.utils.validation import (
     check_non_negative,
     # validate_data,
 )
+# ---------------------------------------------------------------------------
+# A note for maintainers, not for users.
+#
+# The four imports below reach into scikit-learn internals: _update_cdnmf_fast,
+# and norm, _BaseNMF, _check_init and _update_coordinate_descent from _nmf,
+# plus _param_validation above. None carries a stability guarantee, and they
+# have broken twice: once when check_array's force_all_finite was renamed to
+# ensure_all_finite in 1.6 and removed in 1.8, and once earlier in the same
+# area. An ImportError or an unexpected TypeError from this region after a
+# dependency upgrade almost certainly starts here.
+#
+# Two things guard it. pyproject.toml caps scikit-learn below 2.0, and the
+# test workflow builds against Python 3.10 through 3.13 and records the
+# versions it resolved. A release that fails there should be excluded by an
+# explicit bound rather than silently tolerated.
+#
+# The alternative, dropping the Cython kernel for the pure-NumPy solver in
+# _weighted.py, was measured and rejected: the kernel is faster (1.13x at
+# 4894 x 111 rank 10, up to 2.8x on small problems), and routing the ISM
+# workflow through the NumPy path changed a published figure from 0.7438 to
+# 0.8006. The two agree to 9 significant figures on a single call, so the
+# divergence is in the workflow's repeated reuse of the solver, not the
+# kernel. That is not understood and is worth understanding before anyone
+# revisits this.
+# ---------------------------------------------------------------------------
 from sklearn.decomposition._cdnmf_fast import _update_cdnmf_fast
 from sklearn.decomposition._nmf import norm, _BaseNMF, _check_init, _update_coordinate_descent
 
