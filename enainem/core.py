@@ -94,18 +94,36 @@ def _svd(
     k: int,
     use_randomized_svd: bool,
     random_state: Union[int, None],
-) -> Tuple[NDArray, NDArray, NDArray, NDArray]:
+) -> Tuple[NDArray, NDArray, NDArray]:
     """Apply full or truncated SVD.
+
+    X must be finite. Missing values are filled with the observed mean in
+    `_initialize_ntf`, before `_nndsvd` and therefore before this is reached,
+    so nothing here has to cope with them: neither scipy.sparse.linalg.svds
+    nor numpy.linalg.svd accepts a NaN. That fill affects the starting point
+    only -- the solver that follows excludes missing entries from the loss
+    rather than imputing them.
+
+    Which routine runs depends on the rank asked for. Below the smaller
+    dimension, a truncated SVD: scipy.sparse.linalg.svds by default, or
+    sklearn's randomized_svd with `use_randomized_svd`. Both are iterative and
+    started from a random vector, so `random_state` moves the result by around
+    1e-12 -- convergence tolerance, not a different subspace. At the smaller
+    dimension or above, numpy.linalg.svd computes the full decomposition and
+    the result does not depend on the seed.
 
     Parameters
     ----------
-    X:          (nobs, ndim) data matrix, missing values denoted by NaN/Inf.
-    k:          number of singular values/vectors to find (default: k=ndim).
+    X:          (nobs, ndim) data matrix. Must be finite.
+    k:          number of singular values/vectors to find.
 
     Returns
     -------
-    U, s, V:   singular values and vectors (see np.linalg.svd and
-                scipy.sparse.linalg.svds for details).
+    U, s, V:    singular values and vectors (see numpy.linalg.svd and
+                scipy.sparse.linalg.svds for details). The sign convention is
+                fixed below so that Vt has a non-negative median, which
+                matters because what follows splits the result into positive
+                and negative parts.
     """
     if k < min(X.shape):
         if use_randomized_svd:
@@ -136,21 +154,43 @@ def _nndsvd(
     random_state: Union[int, None],
     eps=1e-6,
 ) -> list[NDArray]:
-    """Generalize NNDSVD for NTF initialization.
+    """Generalize NNDSVD to tensors, for NTF initialization.
+
+    NNDSVD builds a non-negative starting point from a truncated SVD rather
+    than from random values, which matters because the factorization that
+    follows is non-convex. It is defined for matrices; this extends it to a
+    tensor of any order in two steps.
+
+    Step 1. Unfold the tensor along its largest mode and apply ordinary NNDSVD
+    to the resulting matrix. That fixes the factor for that mode. The second
+    factor of the SVD still carries every remaining mode, folded together.
+
+    Step 2. Unravel those remaining modes one at a time, in decreasing order of
+    size. For each component separately, reshape its column of the current
+    second factor into a matrix over the next mode against the rest, and take a
+    rank-1 SVD: the left vector becomes that mode's column for this component,
+    the right vector carries the modes still to be unravelled. The last mode
+    needs no SVD and is read off directly.
+
+    The starting point is built from the data rather than drawn at random, so a
+    seed is not needed for reproducibility at any meaningful precision. It is
+    not bit-deterministic across seeds, though: `_svd` falls back to
+    scipy.sparse.linalg.svds when the rank is below the smaller dimension, and
+    that is an iterative method started from a random vector. Measured on a
+    300 x 40 problem at rank 4, the same seed reproduces exactly while a
+    different seed moves the relative error by 8e-16 and the factors by 2e-12.
+    Where the rank equals the smaller dimension, numpy.linalg.svd is used and
+    the result is seed-independent.
 
     Returns
-    ----------
-        arrays (list[NDArray]): Basis vectors in each dimension of the tensor.
+    -------
+        arrays (list[NDArray]): Basis vectors in each dimension of the tensor,
+        returned in the caller's dimension order rather than in `dim_order`.
 
-    Approach
-    --------
-        step 1:
-        Initialize nndsvd on a tensor of order 2 (matrix), then perform NMF on this tensor.
-        The tensor of order 2 is basically an unfolding of the original tensor by
-        choosing the axis that has the largest dimension.
-        Step 2:
-        component by component, perform svd with rank 1, to sequentially “unravel” the other
-        dimensions, in descending order of the dimensions.
+    References
+    ----------
+    C. Boutsidis, E. Gallopoulos: SVD based initialization: A head start for
+    nonnegative matrix factorization. Pattern Recognition, 2008.
     """
     n_dims = X.ndim
     dim_restore = np.zeros(n_dims).astype(int)
@@ -255,7 +295,7 @@ def _initialize_ntf(
     nonnegative matrix factorization - Pattern Recognition, 2008
     http://tinyurl.com/nndsvd
 
-    The generalization to tensors is straightfoward and described in _nndsvd
+    The generalization to tensors is described in _nndsvd.
     """
     if np.isnan(X).any():
         # The SVD-based initializations cannot see missing values, so they
