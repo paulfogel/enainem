@@ -74,6 +74,16 @@ from sklearn.decomposition._nmf import norm, _BaseNMF, _check_init, _update_coor
 
 from ._weighted import fit_weighted_coordinate_descent
 
+# The truncated SVD used by _nndsvd is iterative and starts from a random
+# vector. NNDSVD exists to give a deterministic, data-driven starting point, so
+# that vector is an implementation detail rather than a modelling choice: it
+# takes a fixed seed of its own and ignores the estimator's random_state. This
+# is deliberately not exposed as a parameter -- varying it varies nothing worth
+# varying, and changes results only at the 1e-13 level. Against enAInem 1.3.5
+# on a 4894 x 111 two-view problem at rank 10, fixing it moved the factors by
+# at most 1.7e-13 and the relative errors by at most 2.2e-16.
+_SVD_SEED = 0
+
 EPSILON = np.finfo(np.float32).eps
 
 class ConvergenceWarning(UserWarning):
@@ -107,10 +117,10 @@ def _svd(
     Which routine runs depends on the rank asked for. Below the smaller
     dimension, a truncated SVD: scipy.sparse.linalg.svds by default, or
     sklearn's randomized_svd with `use_randomized_svd`. Both are iterative and
-    started from a random vector, so `random_state` moves the result by around
-    1e-12 -- convergence tolerance, not a different subspace. At the smaller
-    dimension or above, numpy.linalg.svd computes the full decomposition and
-    the result does not depend on the seed.
+    start from a random vector, so both are given `_SVD_SEED` rather than the
+    estimator's `random_state`, which makes the initialization deterministic.
+    At the smaller dimension or above, numpy.linalg.svd computes the full
+    decomposition and no seed is involved at all.
 
     Parameters
     ----------
@@ -126,10 +136,11 @@ def _svd(
                 and negative parts.
     """
     if k < min(X.shape):
+        # _SVD_SEED, not random_state: see the note where it is defined.
         if use_randomized_svd:
-            U, s, Vt = randomized_svd(X, k, random_state=random_state)  # type: ignore
+            U, s, Vt = randomized_svd(X, k, random_state=_SVD_SEED)  # type: ignore
         else:
-            U, s, Vt = svds(X, k, random_state=random_state)  # type: ignore
+            U, s, Vt = svds(X, k, random_state=_SVD_SEED)  # type: ignore
 
     else:
         U, s, Vt = np.linalg.svd(X, full_matrices=False)
@@ -172,15 +183,10 @@ def _nndsvd(
     the right vector carries the modes still to be unravelled. The last mode
     needs no SVD and is read off directly.
 
-    The starting point is built from the data rather than drawn at random, so a
-    seed is not needed for reproducibility at any meaningful precision. It is
-    not bit-deterministic across seeds, though: `_svd` falls back to
-    scipy.sparse.linalg.svds when the rank is below the smaller dimension, and
-    that is an iterative method started from a random vector. Measured on a
-    300 x 40 problem at rank 4, the same seed reproduces exactly while a
-    different seed moves the relative error by 8e-16 and the factors by 2e-12.
-    Where the rank equals the smaller dimension, numpy.linalg.svd is used and
-    the result is seed-independent.
+    The starting point is built from the data rather than drawn at random, and
+    is fully deterministic: the iterative SVD underneath takes a fixed seed of
+    its own (`_SVD_SEED`) rather than the estimator's `random_state`, so the
+    initialization does not move when a caller changes seeds.
 
     Returns
     -------
@@ -416,12 +422,68 @@ def _fit_coordinate_descent(
     random_state: Union[int, None],
     verbose: int,
 ) -> Tuple[list[NDArray], int, float]:
-    """Compute Non-negative Matrix Factorization (NMF) with Coordinate Descent.
+    """Compute Non-negative Tensor Factorization with fast HALS.
 
-    The objective function is minimized with an alternating minimization along the 
-    dimensions of B. Each minimization is done with a cyclic Coordinate Descent.
-    This function calls a slight modification of the function _update_coordinate_descent
-    found in module scikit-learn _nmf and whenever possible uses the same notations.
+    The objective is minimized by alternating over the modes of B, each mode by
+    a cyclic coordinate descent over its components. This calls a slight
+    modification of _update_coordinate_descent from scikit-learn's _nmf, and
+    keeps that module's notation where possible.
+
+    The algebra
+    -----------
+    Write the rank-k model of an n-way tensor X as the factor matrices
+    B_0 ... B_{n-1}, with B_d of shape (X.shape[d], k). Unfolding X along mode
+    d turns the model into an ordinary matrix factorization
+
+        X_(d)  ~  B_d @ H_d.T,        H_d = KR_{i != d} B_i
+
+    where KR is the Khatri-Rao (column-wise Kronecker) product, so H_d has
+    prod(X.shape[i], i != d) rows and k columns. That single rewriting is what
+    lets a matrix method run on a tensor: every mode is a matrix problem in
+    which only the Khatri-Rao factor changes.
+
+    Three facts make it fast.
+
+    (1) The Gram matrix never needs the Khatri-Rao product. For Khatri-Rao,
+
+        (KR_{i != d} B_i).T @ (KR_{i != d} B_i)  =  HAD_{i != d} (B_i.T @ B_i)
+
+    with HAD the elementwise (Hadamard) product. The left side would cost
+    O(prod(other dims) * k^2); the right side is a handful of k x k matrices
+    multiplied entry by entry, O(n * k^2), independent of the size of the data.
+    This is the main saving, and it is why fast HALS is "fast".
+
+    (2) Those Gram matrices are carried in a running buffer rather than
+    recomputed. `HHt_buffer` holds HAD over *all* modes. The one needed for
+    mode d is obtained by dividing the current mode back out,
+
+        HHt  =  HHt_buffer / (B_d.T @ B_d)          (elementwise)
+
+    and after B_d is updated the buffer is restored by multiplying the new
+    Gram back in. Each mode therefore costs one k x k division and one k x k
+    multiplication instead of a fresh product over n - 1 matrices.
+    `_ensure_minimum` floors the divisor, so a component that collapses to zero
+    cannot produce a division by zero.
+
+    (3) Each component is solved exactly, in closed form. Holding every other
+    component fixed, the problem for column r of mode d is a non-negative least
+    squares in one vector, whose unconstrained minimizer is the residual
+    projected on that component and rescaled:
+
+        b  =  B_d[:,r] + (XHt[:,r] - (B_d @ HHt)[:,r]) / HHt[r,r]
+
+    which follows from writing the residual as
+    X_(d) - sum_{s != r} B_d[:,s] H_d[:,s].T and setting the derivative to
+    zero; the term (B_d @ HHt)[:,r] already contains B_d[:,r] * HHt[r,r],
+    which is why that quantity reappears as the leading B_d[:,r]. Projecting
+    onto the non-negative orthant, b <- max(b, 0), is exact rather than a
+    heuristic, because the constraint is separable across the entries of b.
+    No step size and no line search appear anywhere.
+
+    So one sweep is: form XHt once per mode, which is the only operation whose
+    cost scales with the size of the data, then k closed-form updates of cost
+    O(n_d * k) each. Convergence is monitored on the projected gradient rather
+    than on the loss, which is what `violation` accumulates.
 
     Parameters
     ----------

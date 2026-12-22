@@ -56,11 +56,10 @@ leaving the rest to be unravelled in turn. Modes are taken in decreasing size
 by default, which `dim_order` overrides.
 
 The starting point therefore comes from the data rather than from a random
-draw, and a seed is not needed for reproducibility at any meaningful precision:
-the same `random_state` reproduces a fit exactly, and a different one shifts it
-by around 1e-12. That residue is the truncated SVD, which starts from a random
-vector whenever the rank is below the smaller dimension; where the rank equals
-it, a full SVD is used and the result does not depend on the seed at all.
+draw, and it is deterministic: the iterative SVD underneath is given a fixed
+seed of its own rather than the estimator's `random_state`, so changing seeds
+does not move the initialization. With the default settings a fit reproduces
+exactly, whatever `random_state` is set to.
 
 
 ## Missing values
