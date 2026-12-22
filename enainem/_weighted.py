@@ -8,39 +8,62 @@ with M the 0/1 indicator of the observed entries, so missing values contribute
 nothing to the loss. Nothing is filled in, and the factors are never asked to
 explain a value that was not measured.
 
-Why the unweighted solver cannot do this
-----------------------------------------
-Unweighted HALS updates column r of mode d with
+Where the weight enters
+-----------------------
+Work in the mode-d unfolding, X_(d) ~ B_d @ H.T with H the Khatri-Rao product
+of the other factors, and hold every component but r fixed. Writing
+b = B_d[:,r], h = H[:,r] and R for the residual with component r removed, the
+objective restricted to b is
 
-    b <- max(0, b + (XHt[:,r] - B HHt[:,r]) / HHt[r,r])
+    f(b) = sum_i sum_j M[i,j] (R[i,j] - b[i] h[j])^2
 
-where HHt = H^T H is shared by every row, so the denominator is a scalar. Under
-a mask the normal equations no longer factor through the Gram matrix: the
-curvature seen by row i is sum_j M[i,j] H[j,r]^2, which differs from row to
-row. That row-dependent denominator is the whole of the difference; the
-alternating structure and the projection onto the non-negative orthant are
-unchanged.
+The decisive structure is that b[i] appears only in row i, so f splits into
+n_d independent scalar problems. Differentiating the i-th,
+
+    df/db[i] = -2 sum_j M[i,j] h[j] (R[i,j] - b[i] h[j])  =  0
+
+    b[i] = ( sum_j M[i,j] R[i,j] h[j] ) / ( sum_j M[i,j] h[j]^2 )
+
+Unweighted, M is all ones and the denominator collapses to sum_j h[j]^2 =
+HtH[r,r], one scalar shared by every row -- which is what lets the ordinary
+solver work through the Gram matrix. Under a mask it does not collapse: the
+curvature seen by row i depends on which of its entries were observed. That
+row-dependent denominator is the entire difference. The alternating structure
+is unchanged, and the projection b <- max(b, 0) remains exact, because the
+constraint is still separable across the entries of b.
 
 Two equivalent formulations
 ---------------------------
-Both are implemented, because their costs behave oppositely in the fraction of
-data missing, and they agree to machine precision.
+The numerator and denominator above can be reached two ways, whose costs
+behave oppositely in the fraction of data missing. Both are implemented and
+they agree to machine precision; `SPARSE_MAX_MISSING` dispatches between them.
 
-`sparse`, used when little is missing. Writing M = 1 - Z with Z the indicator
-of the *missing* entries splits the normal equations into the dense terms the
-unweighted solver already computes and a correction summed over missing entries
-alone:
+`sparse`, used when little is missing. Write M = 1 - Z with Z the indicator of
+the *missing* entries, and let X0 be X with missing entries set to 0. Splitting
+the sums over j into "all j" minus "the missing j" gives
 
-    num[i] = X0Ht[i,r] - (B HtH)[i,r] + sum_{j in Z_i} (B H^T)[i,j] H[j,r]
-    den[i] = HtH[r,r]                 - sum_{j in Z_i} H[j,r]^2
+    num[i] = X0Ht[i,r] - (B HtH)[i,r] + sum_{j in Z_i} (B H.T)[i,j] h[j]
+    den[i] = HtH[r,r]                 - sum_{j in Z_i} h[j]^2
 
-Both corrections vanish when nothing is missing, so the cost of handling
-missing data is proportional to how much is missing rather than to the size of
-the data.
+The first two terms of num and the leading term of den are exactly what the
+unweighted solver computes, so the Khatri-Rao Gram identity still carries them
+and only the corrections are new. The sign of the num correction is positive
+because X0 is zero at the missing entries, so subtracting their contribution
+leaves the model term behind. Both corrections vanish when nothing is missing.
+Cost is therefore proportional to how much is missing, not to the size of the
+data -- O(nnz * k) against O(N * k).
 
-`residual`, used when much is missing. The masked residual is carried
-explicitly and corrected by a rank-1 update after each component, which costs
-the same whatever the mask contains.
+Two details keep that promise. The den correction does not involve B at all,
+so every component's is accumulated in one pass before the component loop. And
+(B H.T) at the missing entries is carried in `bh` and corrected after each
+component rather than recomputed: only column r moved, so bh += delta[rows] *
+h[cols], which is O(nnz) rather than O(nnz * k).
+
+`residual`, used when much is missing. The masked residual R is carried
+explicitly and corrected by a rank-1 update after each component,
+R -= M * outer(delta, h). That costs O(N) per component whatever the mask
+contains, so it overtakes the sparse form once the corrections above stop
+being sparse. Measured near 15% missing on a 4894 x 111 problem at rank 10.
 
 Relation to the published algorithm
 -----------------------------------
