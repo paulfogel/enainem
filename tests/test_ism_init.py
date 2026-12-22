@@ -17,9 +17,9 @@ K = 3
 SEED = 20261221
 
 
-def make_views(n_views=2):
+def make_views(n_views=2, seed=SEED):
     """Two or three nonnegative views sharing the row mode, from a known factorization."""
-    rng = np.random.default_rng(SEED)
+    rng = np.random.default_rng(seed)
     B = rng.random((N_ROWS, K)) * (rng.random((N_ROWS, K)) < 0.3)
     widths = (20, 25, 18)[:n_views]
     views = []
@@ -45,6 +45,20 @@ def fit(views, B=None, **kwargs):
     return model.fit_transform(views, B=B, update=kwargs.pop("update", True))
 
 
+DATASET_SEEDS = (SEED, SEED + 1, SEED + 2, SEED + 3, SEED + 4)
+
+
+def supplied_b_ratios(n_views):
+    """Error with the optimum supplied as B, over the error without, per dataset."""
+    ratios = []
+    for seed in DATASET_SEEDS:
+        views = make_views(n_views, seed)
+        ref = fit(views)
+        out = fit(views, B=np.asarray(ref["B"][0]).copy())
+        ratios.append(round(out["relative_error"] / ref["relative_error"], 3))
+    return ratios
+
+
 class TestSuppliedB(unittest.TestCase):
     """fit_transform(X, B=..., init='custom') on the ISM path."""
 
@@ -62,14 +76,22 @@ class TestSuppliedB(unittest.TestCase):
     def test_starting_from_the_optimum_stays_there(self):
         """The reference solution fed back in must not degrade.
 
-        This is the regression test for the uninitialized view-mapping: before
-        the fix, concat.H was left at all ones when B was supplied, and this
-        returned a relative error several times the one it started from.
+        Regression test for the uninitialized view-mapping: before the fix,
+        concat.H was left at all ones when B was supplied, and the fit came
+        back with a relative error several times the one it went in with.
+
+        Measured over several datasets rather than one, and on the median
+        rather than every case, because the two faults have different shapes.
+        The bug was systematic -- it degraded every dataset by roughly 3.5x.
+        A workflow this non-convex will occasionally settle in a different
+        basin on one dataset, and which basin it finds depends on arithmetic
+        ordering, so it can differ between platforms for the same input. A
+        median over datasets separates the two: a systematic regression moves
+        it, a single basin flip does not.
         """
-        out = fit(self.X, B=self.B_ref.copy())
-        self.assertLessEqual(
-            out["relative_error"], self.ref["relative_error"] * 1.05
-        )
+        ratios = supplied_b_ratios(n_views=2)
+        self.assertLessEqual(float(np.median(ratios)), 1.05,
+                             msg=f"ratios across datasets: {ratios}")
 
     def test_random_starts_reach_a_comparable_optimum(self):
         """Multi-start is the point of supplying B, so a random start must converge."""
@@ -82,10 +104,10 @@ class TestSuppliedB(unittest.TestCase):
         self.assertLess(min(errors), self.ref["relative_error"] * 1.5)
 
     def test_three_views(self):
-        X3 = make_views(3)
-        ref3 = fit(X3)
-        out = fit(X3, B=np.asarray(ref3["B"][0]).copy())
-        self.assertLessEqual(out["relative_error"], ref3["relative_error"] * 1.05)
+        """The same property with three views, read the same way."""
+        ratios = supplied_b_ratios(n_views=3)
+        self.assertLessEqual(float(np.median(ratios)), 1.05,
+                             msg=f"ratios across datasets: {ratios}")
 
     def test_wrong_shape_is_rejected(self):
         for bad in (np.ones((N_ROWS + 1, K)), np.ones((N_ROWS, K + 1))):
