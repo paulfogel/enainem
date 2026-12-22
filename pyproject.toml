@@ -10,9 +10,7 @@ readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
 authors = [
-    # TODO: replace with your real address before publishing; the R
-    # package DESCRIPTION carries the same placeholder.
-    { name = "Paul Fogel", email = "paul.fogel@example.com" },
+    { name = "Paul Fogel", email = "paul_fogel@hotmail.com" },
     { name = "Christophe Geissler" },
     { name = "George Luta" },
 ]
