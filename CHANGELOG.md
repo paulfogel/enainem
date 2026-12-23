@@ -1,5 +1,77 @@
 # Changelog
 
+## 2.2.0 (2026-12-24)
+
+### Added
+
+- Target Polish is reachable from the estimator: `EnAInem(n_components=k,
+  robust=True)`. It was present but unreachable in 2.0.x and 2.1.0, callable
+  only by importing a private module, and the README said so. The feature is
+  new, and validated by the author on generated data with the help of an AI.
+
+- The estimator exposes which entries the robust fit rejected, as
+  `outliers_` (True where rejected) and `used_` (True where kept). The mask
+  was previously computed and discarded, which left the one thing a user most
+  wants to see unavailable.
+
+- Missing values are supported alongside outlier resistance, where they were
+  refused before. The documented reason for refusing them -- polishing pulls
+  the target toward a mean that has no meaning for an unmeasured entry -- is
+  true of the target, and is a reason to leave those entries alone rather than
+  to refuse the data. The polished target now keeps NaN where the data does,
+  and the solver inside it is the missing-value fast-HALS.
+
+- `experiments/robust_polish/`, holding the measurements behind the redesign
+  and `METHODS.md`, which derives why a binary weight keeps fast-HALS where a
+  continuous one does not, so it can be read without the AIH appendices.
+
+### Changed
+
+- The second stage is gone. Target Polish refitted against the true data under
+  weighted multiplicative rules with the final weights held fixed; it now
+  thresholds the weights into a binary mask and refits through that mask with
+  the missing-value solver, from a cold start. Once the weights are binary the
+  Khatri-Rao separation survives, so the sub-linear multiplicative solver the
+  framework exists to avoid is no longer needed anywhere. On a 120 x 25 problem
+  at rank 3, NRMSE on the uncorrupted entries: 40 scattered outliers 0.0273 ->
+  0.0064, three corrupted columns 0.2586 -> 0.0063, against 5.0664 and 0.8507
+  for an ordinary fit. The mask contains exactly the corrupted entries in both.
+
+  The refit starts cold deliberately. Reusing the detector's factors -- which
+  is what the old second stage did -- costs a factor of 30 on the first round:
+  the polished fit's residual *ranking* is excellent while its factors are not,
+  scoring NRMSE 8.39 on column-corrupted data, worse than not fitting at all.
+
+- CIM is the only loss. Huber's weights decay as `c/|E|` and never approach
+  zero, so there is no gap in which to put a threshold; the column-wise L21
+  diverges against an elementwise mask, since a column-wise weight and an
+  elementwise mask are the wrong shapes for each other. Both are reproduced
+  under `experiments/robust_polish`, with the retired second stage, on the
+  precedent of L1 at 2.0.0.
+
+- `relative_error` from the robust solver is scored over the entries the fit
+  used, not every observed entry. The outliers are observed, and the method
+  identifies them and then refuses to reproduce them by design, so scoring
+  against them returned about 0.99 however well the fit had gone -- and
+  returned a *better* number when detection failed and the model fitted some
+  outliers.
+
+### Fixed
+
+- `tests/test_polish.py` asserts the measured figures to three decimals.
+  Its previous assertions were loose enough to pass under two different
+  measured sets, which is how the pre-2.0.1 figures drifted unnoticed while
+  the README claimed the solver could not decay unnoticed.
+
+### Known limits
+
+- `robust=True` raises on tensors. The code path handles any number of modes
+  but no tensor has been tested, and the evidence is synthetic matrices only.
+- Specificity falls off below about 3 x max for scattered corruption, and
+  structured corruption with more than about 30% missing loses sensitivity.
+- The flag costs about 20% in accuracy when there are no outliers, so it is
+  not a free default.
+
 ## 2.1.0 (2026-12-23)
 
 ### Added

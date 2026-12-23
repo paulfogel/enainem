@@ -141,28 +141,39 @@ All of them use the names introduced in 2.1.0.
 
 ## Outlier resistance: Target Polish
 
-[Target Polish](https://www.advestis.com/post/the-target-polish-a-new-approach-to-outlier-resistant-non-negative-matrix-and-tensor-factorization) modifies the *target* rather than the loss. A weight in [0, 1] is derived from the current residual by a robust loss, and the data is pulled toward its mean where the residual is large; ordinary fast-HALS then runs against that polished target, so the fast kernel is used unchanged. A second stage refits against the true data under weighted multiplicative rules with the weights held fixed.
+[Target Polish](https://www.advestis.com/post/the-target-polish-a-new-approach-to-outlier-resistant-non-negative-matrix-and-tensor-factorization) modifies the *target* rather than the loss. A weight in [0, 1] is derived from the current residual by the CIM (correntropy) loss, and the data is pulled toward its mean where the residual is large; ordinary fast-HALS then runs against that polished target, so the fast kernel is used unchanged.
 
-It lives in `enainem/_polish.py` as a solver of its own. In 1.x it was interleaved with the ordinary solver, which made both harder to read; the two are now separate, at the cost of one duplicated loop, and the ordinary path contains no polish code at all.
+That fit is a **detector, not an estimate**, and its factors are discarded: on column-corrupted data its own NRMSE is 8.39, worse than not fitting at all, while its residual ranking is perfect. Its weights are thresholded into a binary mask -- with a floor so no row or column is left underdetermined -- and the data is refitted through that mask by the missing-value solver, from a fresh random start. Once the weights are binary the Khatri-Rao separation survives, so no weighted multiplicative refit is needed.
 
-It is **not reachable from `EnAInem`** in 2.0.0 and is called directly:
+Since 2.2.0 it is reachable from `EnAInem`:
 
 ```python
-from enainem._polish import fit_polished_coordinate_descent
+fit = EnAInem(n_components=3, robust=True).fit_transform(X)
+fit["factors"]          # the factors, fitted without the outliers
 ```
 
-It is exercised by the automated test run, so it cannot decay unnoticed. Measured on a 120 x 25 problem at rank 3, as NRMSE on the entries that were *not* corrupted:
+and the estimator exposes which entries it rejected:
 
-| | 40 scattered outliers | 3 corrupted columns |
-|---|---|---|
-| CIM (default) | **0.0273** | **0.2586** |
-| Huber | 0.1938 | 0.6710 |
-| L21 | 6.1656 | **0.2841** |
-| no polishing | 5.0664 | 0.8507 |
+```python
+est = EnAInem(n_components=3, robust=True)
+est.fit_transform(X)
+est.outliers_           # boolean, True where an entry was rejected
+est.used_               # True where an entry was used
+```
 
-CIM resists both, and is the only loss here that does: 186x better than no polishing on scattered corruption (= 5.0664 / 0.0273), 3.3x on columns. L21 weights whole columns, so it handles column corruption and not scattered corruption, which is what it is for. Huber is the mirror image, strong on scattered outliers and of little use on columns. Missing values are refused, since polishing pulls the target toward a mean that has no meaning for an unmeasured entry.
+Measured on a 120 x 25 problem at rank 3, as NRMSE on the entries that were *not* corrupted:
 
-The figures come from `tests/test_polish.py`, which pins every seed, so they are exactly what the test run exercises.
+| | plain | robust | |
+|---|---|---|---|
+| 40 scattered outliers at 12 x max | 5.0664 | **0.0064** | 792x |
+| 3 wholly corrupted columns | 0.8507 | **0.0063** | 135x |
+| nothing corrupted | 0.0062 | 0.0073 | the cost of the flag |
+
+In both corruption cases the mask contains exactly the corrupted entries: every outlier flagged, no clean entry flagged. Missing values are supported, and are simply never candidates for the mask.
+
+Two limits worth knowing. Specificity falls off below about 3 x max for scattered corruption, where a corrupted entry is barely above the largest honest one -- sensitivity does not, so the failure is over-trimming rather than missing. And structured corruption combined with heavy missingness loses sensitivity from about 30% missing. `robust=True` raises on tensors: the code path exists but no tensor has been tested.
+
+The figures come from `tests/test_polish.py`, which pins every seed and asserts them to three decimals, so they cannot drift without a test failing. `experiments/robust_polish/` holds the measurements behind the design, including the alternatives that were tried and rejected, and `METHODS.md` there derives why a binary weight keeps fast-HALS where a continuous one does not.
 
 ## R interface
 

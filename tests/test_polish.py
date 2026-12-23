@@ -1,30 +1,32 @@
-"""Tests for Target Polish (enainem._polish).
+"""Tests for Target Polish (``enainem._polish``).
 
-The solver is not reachable from ``EnAInem`` and is called directly here. The
-point of these tests is less to pin behavior down than to keep the code alive:
-Target Polish and the random-completions path both decayed under 1.x precisely
-because nothing exercised them.
+Reachable from ``EnAInem`` as ``robust=True`` since 2.2.0, and still callable
+directly, which is what most of these tests do.
 
 What is asserted is what has been measured, by the setup below with its seeds
-pinned. On a 120 x 25 problem at rank 3:
+pinned. On a 120 x 25 problem at rank 3, NRMSE on the entries that were not
+corrupted:
 
-    corruption scattered over 40 entries, NRMSE on the uncorrupted entries
-        CIM 0.0273   Huber 0.1938   L21 6.1656   plain 5.0664
+    40 entries corrupted at 12 x max     plain 5.0664   robust 0.0064
+    3 whole columns corrupted            plain 0.8507   robust 0.0063
+    nothing corrupted                    plain 0.0062   robust 0.0073
 
-    three wholly corrupted columns, NRMSE on the clean columns
-        CIM 0.2586   Huber 0.6710   L21 0.2841   plain 0.8507
+In both corruption cases the mask contains exactly the corrupted entries: every
+outlier flagged, no clean entry flagged.
 
-CIM resists both and is the only loss here that does. L21 weights whole
-columns, so it resists column corruption and not scattered corruption, which
-is what it is for. Huber is the mirror image: strong on scattered outliers,
-of little use on columns. A fourth loss, L1, was removed at 2.0.0 for having
-no measurable effect; see attic/removed_in_2_0.py.
+The tolerances here are deliberately tight. The looser assertions this file
+carried before 2.2.0 passed under two different measured sets, which is how the
+pre-2.0.1 figures drifted without anything noticing; the README claimed at the
+time that the solver "cannot decay unnoticed", and it could.
 
-The scattered figures recorded here before 2.0.1 (CIM 0.0086, Huber 0.5232,
-L21 5.6766, plain 5.3541) were not produced by this setup and could not be
-reproduced from it; the column figures were correct. The numbers above are
-measured from the code in this file, so the two cannot drift apart again
-without the setup itself changing.
+History. Until 2.2.0 the solver offered three losses and ended in a weighted
+multiplicative refit. CIM is now the only loss -- Huber's ``c/|E|`` never
+approaches zero and leaves no gap to threshold in, and the column-wise L21
+diverges against an elementwise mask -- and the refit is a masked fast-HALS
+from a cold start. Both retired losses and the retired refit are reproduced in
+experiments/robust_polish so the findings that removed them can be re-run. A
+fourth loss, L1, went at 2.0.0 for having no measurable effect; see
+attic/removed_in_2_0.py.
 """
 
 import unittest
@@ -32,11 +34,8 @@ import warnings
 
 import numpy as np
 
-from enainem._polish import (
-    ROBUST_LOSSES,
-    fit_polished_coordinate_descent,
-    robust_weights,
-)
+from enainem import EnAInem
+from enainem._polish import cim_weights, fit_polished_coordinate_descent
 from enainem.core import _fit_coordinate_descent
 
 N_ROWS, N_COLS, RANK = 120, 25, 3
@@ -49,21 +48,22 @@ def _clean_matrix(seed=0):
     return np.maximum(X + 0.02 * X.mean() * rng.random(X.shape), 0)
 
 
-def _fit(X, loss=None, seed=7, max_iter=200):
+def _fit(X, robust=False, seed=7, max_iter=200, mask=False):
     rng = np.random.default_rng(seed)
     B0 = [np.maximum(rng.random((n, RANK)), 1e-3) for n in X.shape]
     args = (X, B0, [True, True], np.zeros(2), np.zeros(2), 1e-6, max_iter, 0, 0)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        if loss is None:
-            B = _fit_coordinate_descent(*args)[0]
+        if not robust:
+            out = _fit_coordinate_descent(*args)
         else:
-            B = fit_polished_coordinate_descent(*args, loss)[0]
-    return np.einsum("ik,jk->ij", *[np.asarray(b) for b in B])
+            out = fit_polished_coordinate_descent(*args, return_mask=mask)
+    fitted = np.einsum("ik,jk->ij", *[np.asarray(b) for b in out[0]])
+    return (fitted, out[4]) if mask else fitted
 
 
-def _nrmse(truth, fitted, mask):
-    return np.sqrt(((truth[mask] - fitted[mask]) ** 2).mean()) / truth[mask].std()
+def _nrmse(truth, fitted, where):
+    return np.sqrt(((truth[where] - fitted[where]) ** 2).mean()) / truth[where].std()
 
 
 class TestScatteredOutliers(unittest.TestCase):
@@ -76,45 +76,122 @@ class TestScatteredOutliers(unittest.TestCase):
         cls.idx = rng.choice(cls.X.size, 40, replace=False)
         cls.corrupt = cls.X.copy()
         cls.corrupt.flat[cls.idx] = cls.X.max() * 12
-        cls.mask = np.ones(cls.X.size, bool)
-        cls.mask[cls.idx] = False
-        cls.mask = cls.mask.reshape(cls.X.shape)
-        cls.plain = _nrmse(cls.X, _fit(cls.corrupt), cls.mask)
+        clean = np.ones(cls.X.size, bool)
+        clean[cls.idx] = False
+        cls.clean = clean.reshape(cls.X.shape)
+        cls.bad = ~cls.clean
+        cls.plain = _nrmse(cls.X, _fit(cls.corrupt), cls.clean)
 
-    def test_cim_resists(self):
-        got = _nrmse(self.X, _fit(self.corrupt, "CIM"), self.mask)
-        self.assertLess(got, 0.05, "CIM should all but ignore scattered outliers")
-        self.assertLess(got, self.plain / 10)
+    def test_plain_fit_is_wrecked(self):
+        self.assertAlmostEqual(self.plain, 5.0664, places=3)
 
-    def test_huber_helps(self):
-        got = _nrmse(self.X, _fit(self.corrupt, "Huber"), self.mask)
-        self.assertLess(got, self.plain / 2, "Huber should at least halve the damage")
+    def test_robust_fit_recovers_the_structure(self):
+        got = _nrmse(self.X, _fit(self.corrupt, robust=True), self.clean)
+        self.assertAlmostEqual(got, 0.0064, places=3)
+        self.assertLess(got, self.plain / 100)
+
+    def test_mask_is_exactly_the_corrupted_entries(self):
+        _, keep = _fit(self.corrupt, robust=True, mask=True)
+        flagged = ~keep
+        self.assertEqual(int((flagged & self.bad).sum()), int(self.bad.sum()))
+        self.assertEqual(int((flagged & self.clean).sum()), 0)
 
 
 class TestColumnOutliers(unittest.TestCase):
-    """Whole columns corrupted, which is what a column-wise loss is for."""
+    """Whole columns corrupted -- invisible to a residual-ranking scheme, since
+    a constant block is rank-1 and the model absorbs it."""
 
     @classmethod
     def setUpClass(cls):
         cls.X = _clean_matrix()
-        cls.bad = [3, 11, 19]
+        cls.bad_cols = [3, 11, 19]
         cls.corrupt = cls.X.copy()
-        cls.corrupt[:, cls.bad] = cls.X.max() * 12
-        cls.mask = np.ones(cls.X.shape, bool)
-        cls.mask[:, cls.bad] = False
-        cls.plain = _nrmse(cls.X, _fit(cls.corrupt), cls.mask)
+        cls.corrupt[:, cls.bad_cols] = cls.X.max() * 12
+        cls.clean = np.ones(cls.X.shape, bool)
+        cls.clean[:, cls.bad_cols] = False
+        cls.bad = ~cls.clean
+        cls.plain = _nrmse(cls.X, _fit(cls.corrupt), cls.clean)
 
-    def test_l21_resists_column_corruption(self):
-        got = _nrmse(self.X, _fit(self.corrupt, "L21"), self.mask)
-        self.assertLess(got, self.plain / 2,
-                        "L21 weights whole columns and should handle this case")
+    def test_plain_fit_is_wrecked(self):
+        self.assertAlmostEqual(self.plain, 0.8507, places=3)
 
-    def test_cim_resists_column_corruption_too(self):
-        got = _nrmse(self.X, _fit(self.corrupt, "CIM"), self.mask)
-        self.assertLess(got, self.plain / 2)
+    def test_robust_fit_recovers_the_structure(self):
+        got = _nrmse(self.X, _fit(self.corrupt, robust=True), self.clean)
+        self.assertAlmostEqual(got, 0.0063, places=3)
+        self.assertLess(got, self.plain / 100)
+
+    def test_mask_is_exactly_the_corrupted_columns(self):
+        _, keep = _fit(self.corrupt, robust=True, mask=True)
+        flagged = ~keep
+        self.assertEqual(int((flagged & self.bad).sum()), int(self.bad.sum()))
+        self.assertEqual(int((flagged & self.clean).sum()), 0)
 
 
-class TestRobustWeights(unittest.TestCase):
+class TestCleanData(unittest.TestCase):
+    """What the flag costs when there is nothing to find.
+
+    The scale is ``nanmean(E^2)``, which outliers inflate; with no outliers it
+    collapses to the fit residual and the threshold starts condemning honest
+    data. This is why ``target_polish_tau`` is 1e-2 and not 0.5 -- at 0.5 the
+    mask trims some 400 of 3,000 entries here and costs a factor of two.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.X = _clean_matrix()
+        cls.everywhere = np.ones(cls.X.shape, bool)
+        cls.plain = _nrmse(cls.X, _fit(cls.X), cls.everywhere)
+
+    def test_cost_on_clean_data_is_modest(self):
+        got = _nrmse(self.X, _fit(self.X, robust=True), self.everywhere)
+        self.assertAlmostEqual(got, 0.0073, places=3)
+        self.assertLess(got, 1.3 * self.plain)
+
+    def test_a_high_threshold_would_trim_far_more(self):
+        rng = np.random.default_rng(7)
+        B0 = [np.maximum(rng.random((n, RANK)), 1e-3) for n in self.X.shape]
+        args = (self.X, B0, [True, True], np.zeros(2), np.zeros(2), 1e-6, 200, 0, 0)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            _, _, _, _, tight = fit_polished_coordinate_descent(
+                *args, target_polish_tau=1e-2, return_mask=True)
+            _, _, _, _, loose = fit_polished_coordinate_descent(
+                *args, target_polish_tau=0.5, return_mask=True)
+        self.assertLess(int((~tight).sum()), 250)
+        self.assertGreater(int((~loose).sum()), 2 * int((~tight).sum()))
+
+
+class TestMissingValues(unittest.TestCase):
+    """Missing data was refused before 2.2.0.
+
+    The stated reason -- polishing pulls the target toward a mean that has no
+    meaning for an unmeasured entry -- is true of the target, and is a reason to
+    leave those entries alone rather than to refuse the data. The target now
+    keeps NaN where the data does.
+    """
+
+    def test_missing_values_are_accepted_and_outliers_still_found(self):
+        X = _clean_matrix()
+        rng = np.random.default_rng(1)
+        idx = rng.choice(X.size, 40, replace=False)
+        corrupt = X.copy()
+        corrupt.flat[idx] = X.max() * 12
+        bad = np.zeros(X.size, bool)
+        bad[idx] = True
+        bad = bad.reshape(X.shape)
+        gone = np.random.default_rng(9).choice(
+            np.flatnonzero(~bad.ravel()), 450, replace=False)
+        corrupt.ravel()[gone] = np.nan
+
+        fitted, keep = _fit(corrupt, robust=True, mask=True)
+        observed = ~np.isnan(corrupt)
+        scored = observed & ~bad
+        self.assertAlmostEqual(_nrmse(X, fitted, scored), 0.0064, places=3)
+        self.assertEqual(int(((~keep) & bad).sum()), int(bad.sum()))
+        self.assertTrue(np.isfinite(fitted).all())
+
+
+class TestWeights(unittest.TestCase):
 
     def setUp(self):
         self.X = _clean_matrix()
@@ -122,29 +199,45 @@ class TestRobustWeights(unittest.TestCase):
         self.B = [np.maximum(rng.random((n, RANK)), 1e-3) for n in self.X.shape]
 
     def test_weights_are_bounded_and_finite(self):
-        for loss in ROBUST_LOSSES:
-            with self.subTest(loss=loss):
-                D = robust_weights(self.X, self.B, loss=loss)
-                self.assertEqual(D.shape, self.X.shape)
-                self.assertTrue(np.isfinite(D).all())
-                self.assertGreaterEqual(D.min(), 0.0)
-                self.assertLessEqual(D.max(), 1.0 + 1e-12)
+        D = cim_weights(self.X, self.B)
+        self.assertEqual(D.shape, self.X.shape)
+        self.assertTrue(np.isfinite(D).all())
+        self.assertGreaterEqual(D.min(), 0.0)
+        self.assertLessEqual(D.max(), 1.0 + 1e-12)
 
-    def test_unknown_loss_is_refused(self):
-        with self.assertRaises(ValueError):
-            robust_weights(self.X, self.B, loss="Tukey")
-
-    def test_l21_refuses_a_tensor(self):
-        rng = np.random.default_rng(3)
-        T = np.maximum(rng.random((10, 8, 6)), 0)
-        B = [np.maximum(rng.random((n, RANK)), 1e-3) for n in T.shape]
-        with self.assertRaises(ValueError):
-            robust_weights(T, B, loss="L21")
+    def test_weights_ignore_missing_entries(self):
+        X = self.X.copy()
+        X[0, 0] = np.nan
+        D = cim_weights(X, self.B)
+        self.assertTrue(np.isfinite(D).all())
 
 
-class TestTensorAndGuards(unittest.TestCase):
+class TestEstimatorAndGuards(unittest.TestCase):
 
-    def test_three_way_tensor_runs(self):
+    def test_estimator_exposes_the_rejected_entries(self):
+        X = _clean_matrix()
+        rng = np.random.default_rng(1)
+        idx = rng.choice(X.size, 40, replace=False)
+        corrupt = X.copy()
+        corrupt.flat[idx] = X.max() * 12
+        bad = np.zeros(X.size, bool)
+        bad[idx] = True
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            est = EnAInem(n_components=RANK, max_iter=200, robust=True)
+            est.fit_transform(corrupt)
+        self.assertTrue(hasattr(est, "outliers_"))
+        self.assertEqual(est.outliers_.shape, X.shape)
+        self.assertTrue(est.outliers_.ravel()[bad].all())
+
+    def test_tensors_are_refused_on_the_public_path(self):
+        rng = np.random.default_rng(4)
+        T = np.maximum(rng.random((20, 12, 8)), 0)
+        with self.assertRaises(NotImplementedError):
+            EnAInem(n_components=2, robust=True).fit_transform(T)
+
+    def test_tensors_still_run_on_the_private_path(self):
         rng = np.random.default_rng(4)
         F = [np.maximum(rng.exponential(size=(n, RANK)), 0) for n in (40, 15, 8)]
         T = np.einsum("ik,jk,lk->ijl", *F)
@@ -153,19 +246,8 @@ class TestTensorAndGuards(unittest.TestCase):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             _, _, _, err = fit_polished_coordinate_descent(
-                T, B0, [True] * 3, np.zeros(3), np.zeros(3), 1e-6, 200, 0, 0, "CIM"
-            )
+                T, B0, [True] * 3, np.zeros(3), np.zeros(3), 1e-6, 200, 0, 0)
         self.assertLess(err, 0.2)
-
-    def test_missing_values_are_refused(self):
-        X = _clean_matrix()
-        X[0, 0] = np.nan
-        rng = np.random.default_rng(5)
-        B0 = [np.maximum(rng.random((n, RANK)), 1e-3) for n in X.shape]
-        with self.assertRaises(ValueError):
-            fit_polished_coordinate_descent(
-                X, B0, [True, True], np.zeros(2), np.zeros(2), 1e-6, 50, 0, 0, "CIM"
-            )
 
 
 if __name__ == "__main__":

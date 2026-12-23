@@ -72,6 +72,22 @@ from sklearn.utils.validation import (
 from sklearn.decomposition._cdnmf_fast import _update_cdnmf_fast
 from sklearn.decomposition._nmf import norm, _BaseNMF, _check_init, _update_coordinate_descent
 
+from ._polish import fit_polished_coordinate_descent
+
+
+def _polished_with_mask(*args, **kwargs):
+    """Run the polished solver and keep the mask it built.
+
+    The mask -- which entries the fit rejected -- is the thing a user most wants
+    to see, and the four-tuple the dispatch contract fixes has no room for it.
+    It is stashed here and picked up by ``fit_transform`` as ``outliers_``.
+    """
+    out = fit_polished_coordinate_descent(*args, return_mask=True, **kwargs)
+    _polished_with_mask.last_mask = out[4]
+    return out[:4]
+
+
+_polished_with_mask.last_mask = None
 from ._weighted import fit_weighted_coordinate_descent
 
 # The truncated SVD used by _nndsvd is iterative and starts from a random
@@ -466,7 +482,20 @@ def _fit_coordinate_descent(
         HHt  =  HHt_buffer / (B_d.T @ B_d)          (elementwise)
 
     and after B_d is updated the buffer is restored by multiplying the new
-    Gram back in. Each mode therefore costs one k x k division and one k x k
+    Gram back in. Note that the two expressions `B[dim].T @ B[dim]` below are
+    written identically but are NOT the same matrix: the solver updates
+    B[dim] in place between them, so the second sees the updated factor. That
+    is deliberate and load-bearing. The buffer must equal the product over
+    all modes for the CURRENT factors, because the next mode divides out only
+    its own Gram and takes every other entry as current; multiplying the old
+    Gram back would be worse than stale: since HHt = buffer / old_gram,
+    multiplying old_gram back returns the buffer unchanged, so it would stay
+    frozen at its initial value for the whole fit. The numerator XHt would go
+    on tracking the current factors while the denominator did not, the step
+    would stop being a descent step, and the fit diverges -- measured as NaN
+    within five iterations on a 60 x 24 x 12 array at rank 4.
+
+    Each mode therefore costs one k x k division and one k x k
     multiplication instead of a fresh product over n - 1 matrices.
     `_ensure_minimum` floors the divisor, so a component that collapses to zero
     cannot produce a division by zero.
@@ -1313,6 +1342,13 @@ class EnAInem(BaseEstimator):
     H_mask: list(NDArray) or None, default=None
         View-mapping mask (to enforce zero attributes).
 
+    robust : bool, default=False
+        Fit without the outliers. The data is first fitted against a polished
+        target to find them, their entries are masked out, and the factors come
+        from a refit through that mask. ``outliers_`` then holds which entries
+        were rejected. Matrices only; raises on a tensor. Costs about 20% in
+        accuracy when there are no outliers, so it is not a free default.
+
     Attributes
     ----------
     Set by ``fit_transform`` and absent before it is called, following the
@@ -1360,6 +1396,7 @@ class EnAInem(BaseEstimator):
         "sparsity_coeff": [Interval(Real, 0, None, closed="left")],
         "update_embed": ["boolean"],
         "H_mask": [list, None],
+        "robust": ["boolean"],
     }
 
     def __init__(
@@ -1381,6 +1418,7 @@ class EnAInem(BaseEstimator):
         sparsity_coeff=0.8,
         update_embed=True,
         H_mask=None,
+        robust=False,
     ):
         self.n_components = n_components
         self.init = init
@@ -1398,6 +1436,7 @@ class EnAInem(BaseEstimator):
         self.sparsity_coeff = sparsity_coeff
         self.update_embed = update_embed
         self.H_mask = H_mask
+        self.robust = robust
 
         self._validate_params()
     
@@ -1568,7 +1607,16 @@ class EnAInem(BaseEstimator):
                     random_state=self.random_state
                 )
             l1_reg, l2_reg = self._compute_regularization(X, alpha, l1_ratio)
-            B, n_iter, violation, relative_error = _fit_coordinate_descent(
+            solver = _fit_coordinate_descent
+            if self.robust:
+                if X.ndim > 2:
+                    raise NotImplementedError(
+                        "robust=True is validated on matrices only. The tensor"
+                        " path exists but no tensor has been tested; see"
+                        " experiments/robust_polish/METHODS.md."
+                    )
+                solver = _polished_with_mask
+            B, n_iter, violation, relative_error = solver(
                 X,
                 B, 
                 update,
@@ -1579,6 +1627,10 @@ class EnAInem(BaseEstimator):
                 self.random_state,
                 verbose,
             )
+            if self.robust:
+                # True where the entry was used; False where rejected or missing.
+                self.used_ = _polished_with_mask.last_mask
+                self.outliers_ = ~self.used_ & ~np.isnan(X)
             res = {
                 "B": B,
                 "n_iter": n_iter,
