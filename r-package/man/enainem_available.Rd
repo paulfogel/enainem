@@ -10,13 +10,15 @@ enainem_available()
 A single logical value.
 }
 \description{
-Reports whether the \code{enainem} Python module can be loaded in the
-Python installation \pkg{reticulate} is configured to use. Every modeling
-function in this package needs it.
+Reports whether the \code{enainem} Python module can be loaded. Candidate
+interpreters are searched automatically, so this usually succeeds without
+any configuration provided \code{enainem} is installed for some Python on
+the system. Every modeling function in this package needs it.
 }
 \examples{
 enainem_available()
 }
 \seealso{
-\code{\link{install_enainem}} to install the module.
+\code{\link{install_enainem}} to install the module,
+  \code{\link{enainem_backend}} to see which interpreter was chosen.
 }

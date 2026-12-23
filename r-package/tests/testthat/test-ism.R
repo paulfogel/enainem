@@ -137,3 +137,16 @@ test_that("init is exposed and random starts vary the fit", {
 
   expect_error(ism(X, 3, init = "nnsvd"), "arg")
 })
+
+test_that("factors is the shared-mode list, matching ntf()", {
+  skip_if_not(enainem_available())
+  set.seed(4)
+  shared <- matrix(rexp(60 * 2), 60, 2)
+  X <- lapply(c(8, 6), function(p) shared %*% matrix(rexp(2 * p), 2, p))
+  fit <- ism(X, 2)
+  expect_type(fit$factors, "list")
+  expect_length(fit$factors, 1L)
+  expect_identical(fit$factors[[1]], fit$metascores)
+  # loadings means per-view mappings here, and nothing else in the package
+  expect_length(fit$loadings, 2L)
+})

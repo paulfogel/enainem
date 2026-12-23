@@ -8,8 +8,8 @@ test_that("ntf factorizes a three-way array", {
   X <- array(rexp(20 * 6 * 4), dim = c(20, 6, 4))
   fit <- ntf(X, n_components = 2, random_state = 2)
   expect_s3_class(fit, "ntf")
-  expect_length(fit$loadings, 3L)
-  expect_equal(vapply(fit$loadings, nrow, integer(1)),
+  expect_length(fit$factors, 3L)
+  expect_equal(vapply(fit$factors, nrow, integer(1)),
                c(mode1 = 20L, mode2 = 6L, mode3 = 4L))
 })
 
@@ -21,8 +21,8 @@ test_that("ntf carries dimnames through", {
                              marker  = c("a", "b", "c"),
                              visit   = c("v1", "v2")))
   fit <- ntf(X, n_components = 2, random_state = 2)
-  expect_named(fit$loadings, c("subject", "marker", "visit"))
-  expect_equal(rownames(fit$loadings$marker), c("a", "b", "c"))
+  expect_named(fit$factors, c("subject", "marker", "visit"))
+  expect_equal(rownames(fit$factors$marker), c("a", "b", "c"))
 })
 
 test_that("bad input is rejected before Python is touched", {
@@ -51,7 +51,7 @@ test_that("missing entries are fitted rather than imputed", {
   Xn[held] <- NA
 
   fit <- ntf(Xn, n_components = 3, force_all_finite = FALSE, random_state = 0)
-  fitted <- fit$loadings[[1]] %*% t(fit$loadings[[2]])
+  fitted <- fit$factors[[1]] %*% t(fit$factors[[2]])
 
   # The hidden entries are recovered from the structure of the observed ones,
   # which is the whole point of excluding them from the loss rather than

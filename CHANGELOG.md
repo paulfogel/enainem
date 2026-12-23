@@ -1,5 +1,105 @@
 # Changelog
 
+## 2.1.0 (2026-12-23)
+
+### Added
+
+- The factors a fit returns now carry names saying what they are. For ISM,
+  `res["metascores"]` and `res["loadings"]`; for NTF, `res["factors"]`; and
+  `res["hhii"]` beside the existing `HHIi`. `res["B"]` held both -- a list of
+  factors for NTF, a nested `[metascores, loadings]` for ISM -- under one key
+  named for the solver's variable rather than for the meaning. It is unchanged
+  and still works; the new names are aliases to the same objects, not copies.
+
+- ISM results also carry `res["factors"]`, the shared-mode factors as a list,
+  which is the name and the shape NTF already uses. There is one shared mode
+  today, so the list has length 1 and `res["metascores"]` is an alias for its
+  single element. It is a list now rather than when it first has to hold two:
+  should ISM later integrate tensors sharing N-1 modes, the list grows and no
+  new name has to be introduced.
+
+- Results are also left on the estimator with a trailing underscore, as
+  scikit-learn does: `model.metascores_`, `model.loadings_`, `model.factors_`,
+  `model.hhii_`, `model.relative_error_`, `model.n_iter_`. The package
+  described itself as following scikit-learn conventions while returning
+  everything in a dictionary and setting no fitted attributes at all.
+
+  Both READMEs now carry a table mapping the Python names to the R ones, which
+  is what anyone porting a script between the two needs and had to work out
+  for themselves.
+
+  Nothing is deprecated or removed.
+
+### Changed
+
+- The ISM internals carry a `View` object per view in place of the
+  `(start, stop)` index tuples they passed around. Those tuples describe a
+  block of columns in a two-dimensional concatenation; a view that is itself
+  a tensor cannot be described that way, which is what stood between the
+  present code and integrating tensors that share all but one mode.
+
+  No arithmetic changed. Verified bit-identical: the PMC reference fit to the
+  last bit (4 of 4 arrays, largest difference exactly 0) and 38 arrays across
+  8 configurations covering 2 and 3 views, n_embed above n_components, 15%
+  missing, a non-default sparsity coefficient, update_embed off, the slow
+  multiplicative rules and an H_mask.
+
+  Two pieces of aliasing that the old code left implicit are now stated,
+  because both are load-bearing and a clean reimplementation would get them
+  wrong. A view's mappings are sliced from `concat.H` on demand rather than
+  held, since `concat.H` is rebound -- not mutated -- at four points, so a
+  slice taken at setup would go stale after the first round with the right
+  shape and no error. And the integration updates `concat.H` in place through
+  that slice: there is no assignment back, so copying it would stop the
+  updates propagating, silently.
+
+  `Concat` now holds only what is genuinely global: `X`, which the
+  preliminary NMF fits whole and the relative error is measured against, and
+  `H` with its mask, the shared mapping whose sparsification sorts each
+  column across every view at once. The data with missing entries zeroed and
+  the observation weights moved to `View`, being per-view quantities that
+  nothing read whole. This saves no memory -- the per-view copies sum to the
+  same total -- but they are now derived from each view's own data instead of
+  sliced out of a two-dimensional concatenation, which a tensor view cannot
+  be.
+
+  The two per-view arrays use the notation of `enainem._weighted`, which
+  carries the derivation: `M` for the 0/1 indicator of observed entries and
+  `X0` for the data with missing entries set to zero. They were `X_weight`
+  and `X_nan_to_0`, which hid that the integration's multiplicative updates
+  and the weighted fast-HALS solver restrict the fit to the observed entries
+  in the same sense. "Weight" was the more misleading of the two: the mask is
+  binary, and that it is binary is exactly what the derivation turns on.
+
+  The rescaling inside the integration uses the norm of the shared `B` rather
+  than of the per-view `B_view`, which differ by that point. That is
+  deliberate -- every view is put on the scale of the shared metascores -- and
+  is now said so in the code.
+
+### Fixed
+
+- Documentation audited against the code. `fit_transform` documented only the
+  original keys, so the README and `help()` disagreed; its Returns section now
+  leads with the named keys and records the older spellings beneath them. The
+  class gains an Attributes section for the fitted attributes.
+
+- `_fit_integrate_sources` described its returned `B` as the nested
+  `[metascores, loadings]` that `fit_transform` exposes. It returns the
+  metascores alone; the caller assembles the pair.
+
+- `_weighted.fit_weighted_coordinate_descent` described its signature as that
+  of `_fit_coordinate_descent` "minus the target-polish arguments". Those
+  arguments left `_fit_coordinate_descent` at 2.0.0, so the two now match
+  exactly.
+
+- The reference in `_fit_integrate_sources` read "Integrated sources model: B
+  new space-learning model", an `A` lost to some earlier find-and-replace.
+
+- `_svd` and `_nndsvd` accepted a `random_state` they never used: both SVD
+  routines are seeded with `_SVD_SEED`. The parameter is removed, so the
+  signatures no longer promise an effect the code does not have. Both are
+  private; nothing public changes.
+
 ## 2.0.1 (2026-12-22)
 
 A patch release: one silent no-op fixed, and two documented figures corrected.
@@ -42,6 +142,18 @@ No change to any computed result on the default path.
 ### Changed
 
 - The R `ism()` wrapper exposes `init`, matching `ntf()`.
+
+- The R `ntf()` returns its mode factor matrices as `factors` rather than
+  `loadings`, and `ism()` gains the same `factors` list. `loadings` meant two
+  different things across the two functions, and the lists were not even
+  aligned: `ntf()$loadings[[1]]` is the analogue of `ism()$metascores`, not of
+  `ism()$loadings`. `loadings` now means one thing throughout -- the per-view
+  mappings of `ism()`.
+
+  The PARAFAC literature does call the mode factor matrices loadings, so the
+  old name was not wrong in isolation, only beside `ism()`. Breaking, but at
+  the cheapest possible moment: version 0.1.3, not on CRAN, no known
+  dependents.
 - The R package is documented in the main README: help pages, separate
   versioning, and why it installs from GitHub rather than CRAN.
 

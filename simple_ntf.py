@@ -21,7 +21,8 @@ def simple_ntf(
     Generate a tensor `X_gen` from random basis vectors `B_gen`. 
     - Random noise is added to `X_gen`. 
     Its intensity is defined by the `noise_coeff` parameter.
-    - An estimate `B` of the basis vectors is obtained by the EnAInem `fit_transform` method.
+    - An estimate of the basis vectors is obtained by the EnAInem `fit_transform`
+      method, as res["factors"].
     - By setting the `create_subplots` parameter to `True`, the association between
       the estimated base `B` and the original `B_gen` can be visualized.
 
@@ -64,7 +65,7 @@ def simple_ntf(
 
     X = X_gen
     res = enainem.fit_transform(X)
-    B = res["B"]
+    B = res["factors"]              # res["B"] under the older spelling
     relative_error = round(res["relative_error"], 4)
     print(f"relative_error = {relative_error}")
 

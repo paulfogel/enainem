@@ -63,18 +63,18 @@ def simple_ism(
 
     X = [X_1, X_2]
     res = enainem.fit_transform(X)
-    B = res['B']
+    loadings = res["loadings"]      # res["B"][1] under the older spelling
     relative_error = round(res["relative_error"], 4)
     print(f"\nrelative_error={relative_error}")
 
     if create_subplots:
         fig, ax = plt.subplots(1, 2, figsize=(10, 5), constrained_layout=True)
-        ax[0].imshow(B[1][0], cmap='viridis', aspect='auto')
+        ax[0].imshow(loadings[0], cmap='viridis', aspect='auto')
         # Add labels and title
         ax[0].set_xlabel('Component')
         ax[0].set_ylabel('Column')
         ax[0].set_title('Loadings of X_1 columns on ISM components')
-        ax[1].imshow(B[1][1], cmap='viridis', aspect='auto')
+        ax[1].imshow(loadings[1], cmap='viridis', aspect='auto')
         # Add labels and title
         ax[1].set_xlabel('Component')
         ax[1].set_ylabel('Column')

@@ -33,11 +33,34 @@ from enainem import EnAInem
 
 model = EnAInem(n_components=n_components)
 res = model.fit_transform(X)
-B = res["B"]
+
 print(f"relative_error = {res['relative_error']:.4f}")
 ```
 
-For ISM, `res["B"][0]` holds the shared metascores and `res["B"][1]` the list of per-view mappings.
+### What a fit returns
+
+`res` is a dictionary. From 2.1.0 the factors carry names saying what they
+are, and the fit also leaves them on the estimator with a trailing underscore,
+as `scikit-learn` does.
+
+| ISM | NTF | meaning |
+|---|---|---|
+| `res["factors"]` | `res["factors"]` | list of factor matrices: one per shared mode for ISM, one per mode for NTF |
+| `res["metascores"]` | — | the shared mode, one row per observation; alias for `res["factors"][0]` |
+| `res["loadings"]` | — | list of per-view mappings |
+| `res["hhii"]` | — | effective number of loaded columns per component |
+| `res["relative_error"]` | `res["relative_error"]` | reconstruction error |
+| `res["n_iter"]` | `res["n_iter"]` | iterations run |
+
+```python
+model.metascores_        # same objects, on the estimator
+model.loadings_
+model.relative_error_
+```
+
+`res["B"]` predates these names and still works: it is the list of factors for
+NTF and `[metascores, loadings]` for ISM. Nothing was removed and the aliases
+are the same objects, not copies. New code reads better with the names.
 
 ## Initialization
 
@@ -105,10 +128,16 @@ NTF is more permissive: an entirely unobserved slice there leaves only that fact
 
 ## Examples
 
-Two scripts in the root directory:
+Two synthetic scripts in the root directory:
 
 - `simple_ntf.py` generates a tensor from random basis vectors, adds noise, and recovers the basis with `fit_transform`.
 - `simple_ism.py` generates a matrix, builds a second view by permuting its columns and adding noise, and applies `fit_transform` to the pair to recover the shared structure.
+
+And one on real data:
+
+- `examples/PMC.ipynb` reproduces the published analysis of pre-existing medical conditions and cancer (doi 10.36922/aih.3427): two views of hazard ratios, one per sex, sharing the condition mode, with 100 bootstrap replicates behind the component-retention table. It needs the study's supplementary CSV, which is published but too large to ship; the notebook says where to put it. The same analysis through the R interface is `r-package/inst/examples/pmc_check.R`.
+
+All of them use the names introduced in 2.1.0.
 
 ## Outlier resistance: Target Polish
 
@@ -144,6 +173,20 @@ remotes::install_github("paulfogel/enainem", subdir = "r-package")
 library(enainem)
 install_enainem()      # installs this Python package from PyPI, once
 ```
+
+Coming from the Python side, the names line up as follows. The R interface
+returns a named list rather than a dictionary, and uses R's spelling
+conventions.
+
+| Python | R |
+|---|---|
+| `res["metascores"]` | `fit$metascores` |
+| `res["loadings"]` | `fit$loadings` (named by view) |
+| `res["hhii"]` | `fit$hhii` |
+| `res["relative_error"]` | `fit$relative_error` |
+| `res["n_iter"]` | `fit$n_iter` |
+
+There is no `fit$B` in R: the R interface never had the unnamed form.
 
 It provides `ntf()` and `ism()`, carries dimnames through to the results, and
 exposes missing values through `force_all_finite` and multi-start through

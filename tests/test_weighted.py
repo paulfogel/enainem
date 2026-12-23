@@ -232,3 +232,72 @@ class TestIsmRandomInit(unittest.TestCase):
         reference = self._errors("nndsvd")[0]
         best = min(self._errors("random", seeds=range(8)))
         self.assertLess(best, reference)
+
+
+class TestResultNames(unittest.TestCase):
+    """Named keys alongside the originals, and fitted attributes.
+
+    The dictionary 'B' holds a list of factors for NTF and a nested
+    [metascores, loadings] for ISM -- one key, two shapes, neither named for
+    what it is. The R interface names them; 2.1.0 gives Python the same names
+    without removing anything. The aliases are the same objects, not copies.
+    """
+
+    @staticmethod
+    def _views():
+        rng = np.random.default_rng(0)
+        shared = rng.exponential(size=(50, 3))
+        return [shared @ rng.exponential(size=(3, p))
+                + 0.3 * rng.random((50, p)) for p in (7, 5)]
+
+    def test_ism_names_the_two_halves_of_B(self):
+        model = EnAInem(n_components=3, n_embed=3)
+        res = model.fit_transform(self._views())
+        self.assertIs(res["metascores"], res["B"][0])
+        self.assertIs(res["loadings"], res["B"][1])
+        self.assertIs(res["hhii"], res["HHIi"])
+
+    def test_ism_factors_is_a_list_of_shared_mode_factors(self):
+        # One shared mode today, so length 1. The list shape is deliberate:
+        # if ISM later integrates tensors sharing N-1 modes, this grows and
+        # no new name is introduced.
+        model = EnAInem(n_components=3, n_embed=3)
+        res = model.fit_transform(self._views())
+        self.assertIsInstance(res["factors"], list)
+        self.assertEqual(len(res["factors"]), 1)
+        self.assertIs(res["factors"][0], res["metascores"])
+
+    def test_factors_means_the_same_thing_on_both_paths(self):
+        rng = np.random.default_rng(2)
+        ntf = EnAInem(n_components=2).fit_transform(rng.exponential(size=(15, 6, 4)))
+        ism = EnAInem(n_components=3, n_embed=3).fit_transform(self._views())
+        # A list of factor matrices in both cases: one per mode for NTF, one
+        # per shared mode for ISM.
+        for res in (ntf, ism):
+            self.assertIsInstance(res["factors"], list)
+            self.assertTrue(all(f.ndim == 2 for f in res["factors"]))
+
+    def test_ntf_names_the_factors(self):
+        rng = np.random.default_rng(1)
+        model = EnAInem(n_components=2)
+        res = model.fit_transform(rng.exponential(size=(20, 8, 4)))
+        self.assertIs(res["factors"], res["B"])
+
+    def test_the_original_keys_are_untouched(self):
+        model = EnAInem(n_components=3, n_embed=3)
+        res = model.fit_transform(self._views())
+        for key in ("B", "HHIi", "H_embed", "Q_embed", "X_embed",
+                    "n_iter", "relative_error"):
+            self.assertIn(key, res)
+
+    def test_results_are_also_fitted_attributes(self):
+        model = EnAInem(n_components=3, n_embed=3)
+        res = model.fit_transform(self._views())
+        self.assertIs(model.metascores_, res["metascores"])
+        self.assertIs(model.loadings_, res["loadings"])
+        self.assertEqual(model.relative_error_, res["relative_error"])
+
+    def test_attributes_are_absent_before_fitting(self):
+        # scikit-learn's convention: a trailing underscore means fitted.
+        model = EnAInem(n_components=3)
+        self.assertFalse(hasattr(model, "metascores_"))

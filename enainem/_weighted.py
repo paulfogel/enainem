@@ -114,14 +114,23 @@ def fit_weighted_coordinate_descent(
 ) -> Tuple[list[NDArray], int, float, float]:
     """Fast-HALS on the observed entries of `X`.
 
-    Signature and return value match `_fit_coordinate_descent`, minus the
-    target-polish arguments: polishing rescales X toward its mean, which is not
-    defined for entries that were never measured.
+    Signature and return value match `_fit_coordinate_descent` exactly, so the
+    two are interchangeable at the call site and the caller picks on whether
+    any entry is NaN.
+
+    Polishing is not available alongside this: it pulls the target toward its
+    mean, which has no meaning for an entry that was never measured. The
+    polished solver lives in `_polish.py` and refuses missing values for that
+    reason.
 
     Parameters
     ----------
     X : ndarray
-        Data, with missing entries marked by NaN.
+        Data, with missing entries marked by NaN. Those entries are excluded
+        from the loss rather than imputed.
+
+    The remaining parameters are those of `_fit_coordinate_descent` and carry
+    the same meaning.
 
     Returns
     -------

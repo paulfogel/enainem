@@ -103,7 +103,6 @@ def _svd(
     X: NDArray,
     k: int,
     use_randomized_svd: bool,
-    random_state: Union[int, None],
 ) -> Tuple[NDArray, NDArray, NDArray]:
     """Apply full or truncated SVD.
 
@@ -126,6 +125,14 @@ def _svd(
     ----------
     X:          (nobs, ndim) data matrix. Must be finite.
     k:          number of singular values/vectors to find.
+    use_randomized_svd:
+                use sklearn's randomized_svd in place of
+                scipy.sparse.linalg.svds for the truncated case.
+
+    There is deliberately no random_state here. Both truncated routines are
+    seeded with the module constant `_SVD_SEED`, so the initialization does
+    not move with the estimator's seed. The parameter used to be accepted
+    and then ignored, which said the opposite.
 
     Returns
     -------
@@ -162,7 +169,6 @@ def _nndsvd(
     n_components: int,
     use_randomized_svd: bool,
     dim_order: list[int],
-    random_state: Union[int, None],
     eps=1e-6,
 ) -> list[NDArray]:
     """Generalize NNDSVD to tensors, for NTF initialization.
@@ -208,7 +214,7 @@ def _nndsvd(
  
     # Step 1
     # Truncated SVD of Z
-    U, S, V = _svd(Z.reshape(Z_shape[0], -1), n_components, use_randomized_svd, random_state)
+    U, S, V = _svd(Z.reshape(Z_shape[0], -1), n_components, use_randomized_svd)
     if n_components == 1:
         U = U[:, np.newaxis]
         V = V[:, np.newaxis]
@@ -236,7 +242,7 @@ def _nndsvd(
     # Step 2 on V
     for dim in range(1, len(Z_shape) - 1):
         shape_product = np.prod(Z_shape[dim + 1:])
-        svd_results = [_svd(V[:, j].reshape(Z_shape[dim], shape_product), 1, use_randomized_svd, random_state) 
+        svd_results = [_svd(V[:, j].reshape(Z_shape[dim], shape_product), 1, use_randomized_svd) 
                        for j in range(n_components)]
         B_slices, S_values, V_slices = zip(*svd_results)
         Sigma = np.sqrt(np.column_stack(S_values))
@@ -358,7 +364,7 @@ def _initialize_ntf(
                 "When init=='custom', B list must be provided. Set "
                 "init='nndsvd' or 'random' to initialize B."
             )
-        return _nndsvd(X, n_components, use_randomized_svd, dim_order, random_state)
+        return _nndsvd(X, n_components, use_randomized_svd, dim_order)
 
 def _generate_tensor(
         B: list[NDArray]
@@ -647,7 +653,7 @@ def _is_integrate_views(
     concat: object,
     embed: object,
     B: NDArray,
-    view_ind: list[(int, int)],
+    views: list["View"],
     update: bool,
 ) -> Tuple[NDArray]:
     """Core integration function called by _fit_integrate_sources.
@@ -655,12 +661,6 @@ def _is_integrate_views(
     Parameters
     ----------
     concat: object (X_nan_to_0, X_weight and H used)
-        concat.X_nan_to_0: NDArray
-            Concatenated views with missing values replaced by 0's (used with multiplicative rules).
-
-        concat.X_weight: NDArray
-            Weights in concatenated views (1=non-missing entry, 0=missing entry).
-
         concat.H: NDArray
             Concatenated view-mappings
 
@@ -671,8 +671,8 @@ def _is_integrate_views(
         embed.Q: NDArray
             View loadings in embedding space.
 
-    view_ind: list[(int, int)]
-        List of tuplet indexes that delimit views in concatenated format.
+    views: list[View]
+        One View per view, carrying its slices of the concatenated arrays.
 
     update: boolean
         update B
@@ -682,9 +682,10 @@ def _is_integrate_views(
     HHIi: NDArray
         Number of non-negligable values in concatenated features by component.
 
-    B: list[NDArray]
-        B[0] contains ISM metascores.
-        B[1] contains list of view-mapping NDarrays.
+    B: NDArray
+        ISM metascores, one row per observation. This is the metascores
+        alone: the nested [metascores, view mappings] that fit_transform
+        exposes as res["B"] is assembled by the caller from this and H_map.
 
     embed: object
         embed.H: NDArray
@@ -702,36 +703,39 @@ def _is_integrate_views(
         cls.update_embed,
         cls.sparsity_coeff
     )
-    n_views = len(view_ind)
+    n_views = len(views)
     if embed.X is None:
         # Initialize embedding tensor
         embed.X = np.zeros((B.shape[0], B.shape[1], n_views))
-              
-    # Extract view-related items
-    for view in range(n_views):
-        i1 = view_ind[view][0]
-        i2 = view_ind[view][1]
-        X_view_0, X_view_wgt = concat.X_nan_to_0[:, i1:i2], concat.X_weight[:, i1:i2]
-        B_view, H_view = B.copy(), concat.H[i1:i2, :] # Make B persistent within loop
+
+    for view_obj in views:
+        view = view_obj.index
+        # M and X0 as in _weighted: the mask of observed entries, and the
+        # data zeroed where unobserved.
+        X0, M = view_obj.X0, view_obj.mask
+        # H_view aliases concat.H: the updates below reach it in place, and
+        # it is re-sliced on every call because concat.H is rebound between
+        # rounds. B_view is a copy, so that B stays fixed across the loop.
+        B_view, H_view = B.copy(), view_obj.mapping(concat)
 
         # Apply multiplicative updates to preserve concat.H sparsity
         for _ in range(0, n_iter_mult):
             # Weighted multiplicative rules handle missing values
             if use_fast_mult_rules:
                 # do not update estimated view after concat.H update
-                X_view_hat = X_view_wgt * (B_view @ H_view.T)
-                numerator = safe_sparse_dot(B_view.T, X_view_0)
-                denominator = _ensure_minimum(B_view.T @ X_view_hat, EPSILON)
+                BHt_masked = M * (B_view @ H_view.T)
+                numerator = safe_sparse_dot(B_view.T, X0)
+                denominator = _ensure_minimum(B_view.T @ BHt_masked, EPSILON)
                 H_view *= (numerator / denominator).T
-                numerator = safe_sparse_dot(X_view_0, H_view)
-                denominator = _ensure_minimum(X_view_hat @ H_view, EPSILON)
+                numerator = safe_sparse_dot(X0, H_view)
+                denominator = _ensure_minimum(BHt_masked @ H_view, EPSILON)
                 B_view *= numerator / denominator
             else:
-                numerator = safe_sparse_dot(B_view.T, X_view_0)
-                denominator = _ensure_minimum(B_view.T @ ((B_view @ H_view.T) * X_view_wgt), EPSILON)
+                numerator = safe_sparse_dot(B_view.T, X0)
+                denominator = _ensure_minimum(B_view.T @ ((B_view @ H_view.T) * M), EPSILON)
                 H_view *= (numerator / denominator).T
-                numerator = safe_sparse_dot(X_view_0, H_view)
-                denominator =_ensure_minimum((X_view_wgt * (B_view @ H_view.T)) @ H_view, EPSILON)
+                numerator = safe_sparse_dot(X0, H_view)
+                denominator =_ensure_minimum((M * (B_view @ H_view.T)) @ H_view, EPSILON)
                 B_view *= numerator / denominator
 
         # Normalize B_view by max column and update H_view
@@ -771,7 +775,7 @@ def _is_integrate_views(
     if concat.H_mask is not None:
         concat.H *= concat.H_mask
 
-    HHIi = _is_make_H_sparse(concat, embed, view_ind, sparsity_coeff)
+    HHIi = _is_make_H_sparse(concat, embed, views, sparsity_coeff)
 
     # Dot product does not allow for in-place operation, send back updated H
     return (HHIi, B, embed)
@@ -779,7 +783,7 @@ def _is_integrate_views(
 def _is_make_H_sparse(
         concat: object,
         embed: object, 
-        view_ind: list[(int, int)], 
+        views: list["View"],
         sparsity_coeff: float,
     ) -> Tuple[NDArray, NDArray]:
     """Calculate HHIi of each H column and generate sparse loadings.
@@ -793,8 +797,8 @@ def _is_make_H_sparse(
         embed.Q: NDArray
             View loadings in embedding space.
 
-    view_ind: list[(int, int)]
-        List of tuplet indexes that delimit views in concatenated format.
+    views: list[View]
+        One View per view, carrying its slices of the concatenated arrays.
 
     sparsity_coeff: float=0.8
         Enhance embed.H sparsity by a multiplicative factor applied to the inverse HHI.
@@ -808,12 +812,11 @@ def _is_make_H_sparse(
 
     """
     n_embed = concat.H.shape[1]
-    n_views = len(view_ind)
     HHIi = np.ones(n_embed, dtype=np.uint64)
     H_threshold = np.zeros(n_embed)
     if embed.Q is not None:
-        for view in range(n_views):
-            concat.H[view_ind[view][0]:view_ind[view][1], :] *= embed.Q[view]
+        for view_obj in views:
+            view_obj.mapping(concat)[:] *= embed.Q[view_obj.index]
 
     for j in range(0, n_embed):
         # calculate inverse hhi
@@ -825,6 +828,13 @@ def _is_make_H_sparse(
         )
         concat.H[concat.H < H_threshold[None, :]] = 0
     return HHIi
+
+def _nan_to_0(A: NDArray) -> NDArray:
+    """A copy of `A` with missing entries replaced by zero."""
+    out = A.copy()
+    out[np.isnan(out)] = 0
+    return out
+
 
 def _is_view_indexes(view_widths):
     indexes = []
@@ -858,12 +868,6 @@ def _is_setup(
         concat.X: NDArray
             Concatenated views.
 
-        concat.X_nan_to_0: NDArray
-            Concatenated views with missing values replaced by 0's (used with multiplicative rules).
-
-        concat.X_weight: NDArray
-            Weights in concatenated views (1=non-missing entry, 0=missing entry).
-
         concat.H_mask: NDArray
             Concatenated view-masks (initialization).
         
@@ -874,8 +878,8 @@ def _is_setup(
         Structure containing embedding components H, Q, and embedding tensor X
         (all initialized at None value).
 
-    view_ind: list[(int, int)]
-        List of tuplet indexes that delimit views in concatenated format.
+    views: list[View]
+        One View per view, carrying its slices of the concatenated arrays.
 
     n_views: int
         Number of views.
@@ -904,8 +908,22 @@ def _is_setup(
             concat.H_mask[view_ind[view][0]:view_ind[view][1], :] = H_mask[view]
 
     concat.H = np.ones((concat.X.shape[1], n_components))
-  
-    return (concat, embed, view_ind, n_views)
+
+    # One View per view, holding slices of the arrays above. These are numpy
+    # views, not copies: the concatenated arrays are never rebound, so no
+    # data is duplicated. The mappings are not held here; see View.mapping.
+    views = [
+        View(
+            index=view,
+            span=slice(view_ind[view][0], view_ind[view][1]),
+            X=concat.X[:, view_ind[view][0]:view_ind[view][1]],
+            X0=_nan_to_0(X[view]),
+            mask=np.where(np.isnan(X[view]), 0, 1),
+        )
+        for view in range(n_views)
+    ]
+
+    return (concat, embed, views, n_views)
 
 def _fit_integrate_sources(
     cls,
@@ -938,9 +956,10 @@ def _fit_integrate_sources(
     HHIi: NDArray
         Number of non-negligable values in concatenated features by component.
 
-    B: list[NDArray]
-        B[0] contains ISM metascores.
-        B[1] contains list of view-mapping NDarrays.
+    B: NDArray
+        ISM metascores, one row per observation. This is the metascores
+        alone: the nested [metascores, view mappings] that fit_transform
+        exposes as res["B"] is assembled by the caller from this and H_map.
 
     embed: object
         embed.H: NDArray
@@ -961,7 +980,7 @@ def _fit_integrate_sources(
     References
     ----------
     Paul Fogel, Christophe Geissler, Franck Augé, Galina Boldina, George Luta.
-    Integrated sources model: B new space-learning model for heterogeneous multi-view
+    Integrated sources model: A new space-learning model for heterogeneous multi-view
     data reduction, visualization, and clustering.
     Artificial Intelligence in Health 2024, 1(3), 89–113.
     https://doi.org/10.36922/aih.3427
@@ -991,7 +1010,7 @@ def _fit_integrate_sources(
         B = None
         update = True
     
-    concat, embed, view_ind, n_views = _is_setup(X, H_mask, n_components)
+    concat, embed, views, n_views = _is_setup(X, H_mask, n_components)
 
     # Enforce 'nndsvd' init when calling fit_transform in the context of ism.
     # The single exception is the preliminary NMF below; see the comment there.
@@ -1041,7 +1060,7 @@ def _fit_integrate_sources(
         if concat.H_mask is not None:
             concat.H *= concat.H_mask
         
-        _ = _is_make_H_sparse(concat, embed, view_ind, sparsity_coeff)
+        _ = _is_make_H_sparse(concat, embed, views, sparsity_coeff)
         
         # Embed using scores B found in preliminary NMF
         # Initialize components using NMF/NTF
@@ -1050,7 +1069,7 @@ def _fit_integrate_sources(
             concat,
             embed,
             B,
-            view_ind,
+            views,
             update,
         )
         relative_error = norm(concat.X - B @ concat.H.T) / norm(concat.X)
@@ -1082,7 +1101,7 @@ def _fit_integrate_sources(
         if concat.H_mask is not None:
             concat.H *= concat.H_mask
 
-        _ = _is_make_H_sparse(concat, embed, view_ind, sparsity_coeff)
+        _ = _is_make_H_sparse(concat, embed, views, sparsity_coeff)
 
         # Embed using the supplied scores B
         HHIi, B, embed = _is_integrate_views(
@@ -1090,7 +1109,7 @@ def _fit_integrate_sources(
             concat,
             embed,
             B,
-            view_ind,
+            views,
             update,
         )
 
@@ -1118,7 +1137,7 @@ def _fit_integrate_sources(
                 concat,
                 embed,
                 B,
-                view_ind,
+                views,
                 update,
             )
         else:
@@ -1127,7 +1146,7 @@ def _fit_integrate_sources(
                 concat,
                 embed,
                 B,
-                view_ind,
+                views,
                 update,
             )
         if (HHIi == HHIi_update_0).all():
@@ -1143,7 +1162,7 @@ def _fit_integrate_sources(
     # Convert H into mapping list H_map
     H_map = []
     for view in range(n_views):
-        H_map.append(concat.H[view_ind[view][0]:view_ind[view][1], :])
+        H_map.append(views[view].mapping(concat))
 
     relative_error = norm(np.nan_to_num(concat.X - B @ concat.H.T)) / norm(np.nan_to_num(concat.X))
     if verbose >= 1:
@@ -1152,10 +1171,69 @@ def _fit_integrate_sources(
 
 # Helper structures used by _fit_integrate_sources
 @dataclass
-class Concat:
+class View:
+    """One view of a multi-view dataset, and where it sits in `concat`.
+
+    Replaces the (start, stop) index tuples the integration used to carry
+    around. Those describe a block of columns in a two-dimensional
+    concatenation and cannot describe a view that is itself a tensor, which
+    is what stands between the present code and integrating tensors that
+    share all but one mode.
+
+    Notation follows `enainem._weighted`, which carries the derivation: `M`
+    is the 0/1 indicator of the observed entries and `X0` is the data with
+    missing entries set to zero. The two modules restrict the fit to the
+    observed entries by different routes -- multiplicative updates here,
+    fast-HALS there -- and mean the same thing by the same symbols.
+
+    Both are needed and neither substitutes for the other: `X0` zeroes the
+    data so a missing entry adds nothing to the numerator, `mask` zeroes the
+    model so nothing is asked of it in the denominator. The mask cannot be
+    recovered from `X0`, because a measured zero and an unmeasured entry
+    look alike there.
+
+    `X` is a numpy view into `concat.X`, which is built once and never
+    rebound, so no data is copied. `X0` and `mask` are per-view arrays
+    derived from this view's own data rather than sliced out of the
+    concatenation -- which is what a tensor view could not be.
+
+    `H` is deliberately NOT held. `concat.H` is rebound -- not mutated -- at
+    four points in the integration, so a slice taken at setup would go
+    stale after the first round, silently and with the right shape. It is
+    sliced on demand instead, by `mapping()` below.
+    """
+
+    index: int
+    span: slice
     X: NDArray = None
-    X_nan_to_0: NDArray = None
-    X_weight: NDArray = None
+    X0: NDArray = None
+    mask: NDArray = None
+
+    def mapping(self, concat):
+        """This view's block of the current concatenated mappings.
+
+        The result is a numpy view, and the integration loop updates
+        `concat.H` in place through it: there is no assignment back. Copy it
+        and the updates stop propagating, with no error and no shape change.
+        """
+        return concat.H[self.span, :]
+
+
+@dataclass
+class Concat:
+    """The parts of a multi-view dataset that are genuinely global.
+
+    `X` is fitted whole by the preliminary NMF and is what the relative
+    error is measured against. `H` is the shared mapping: the sparsification
+    sorts each of its columns across every view at once, which is what makes
+    it shared rather than a per-view quantity. `H_mask` applies to `H`.
+
+    The per-view arrays that used to live here -- the data with missing
+    entries zeroed, and the observation weights -- were full-size copies
+    that nothing read whole; they moved to `View`.
+    """
+
+    X: NDArray = None
     H: NDArray = None
     H_mask: NDArray = None
 
@@ -1234,6 +1312,33 @@ class EnAInem(BaseEstimator):
 
     H_mask: list(NDArray) or None, default=None
         View-mapping mask (to enforce zero attributes).
+
+    Attributes
+    ----------
+    Set by ``fit_transform`` and absent before it is called, following the
+    scikit-learn convention that a trailing underscore marks what a fit
+    produced. They hold the same objects the returned dictionary does.
+
+    metascores_: NDArray
+        ISM only. The shared mode, one row per observation.
+
+    loadings_: list[NDArray]
+        ISM only. View mappings, one per view.
+
+    factors_: list[NDArray]
+        NTF only. One factor matrix per dimension.
+
+    hhii_: NDArray
+        ISM only. Effective number of loaded columns per component.
+
+    relative_error_: float
+        Model relative error.
+
+    n_iter_: int
+        Iterations performed.
+
+    violation_: float
+        NTF only. The violation at convergence.
     """
 
     _parameter_constraints: dict = {
@@ -1310,6 +1415,20 @@ class EnAInem(BaseEstimator):
 
     # @_fit_context(prefer_skip_nested_validation=True)
     # (decorator not needed since class parameters already validated in __init__)
+    # Fitted attributes, scikit-learn style
+    #
+    # scikit-learn's convention is that what a fit produced lives on the
+    # estimator under a trailing underscore, so a fitted object can be passed
+    # around and still carry its results. This package returned everything in
+    # a dictionary instead; the dictionary is unchanged, and these mirror it.
+    _FITTED = ("factors", "metascores", "loadings", "hhii",
+               "relative_error", "n_iter", "violation")
+
+    def _store_fitted(self, res):
+        for key in self._FITTED:
+            if key in res:
+                setattr(self, key + "_", res[key])
+
     @validate_params(
     {
         "X": [list, "array-like"],
@@ -1364,34 +1483,73 @@ class EnAInem(BaseEstimator):
                     Initialize metascores.
 
                 update: boolean or None, default=None
-                    Update iniiialized metascores.
+                    Update the initialized metascores.
 
-        Returns
-        -------
-            NTF dictionary:
-                res["B"]: list[NDArray], NTF components in each dimension.
+    Returns
+    -------
+        A dictionary. The same values are also left on the estimator under
+        a trailing underscore, as scikit-learn does: ``model.metascores_``,
+        ``model.loadings_``, ``model.factors_``, ``model.hhii_``,
+        ``model.relative_error_``, ``model.n_iter_``.
 
-                res["n_iter"]: int, number of iterations performed.
+        NTF dictionary:
+            res["factors"]: list[NDArray]
+                One factor matrix per dimension of the tensor.
 
-                res["violation"]: float, violation. (fast hals can be reformulated \
-                    as a projected gradient method).
+            res["n_iter"]: int
+                Number of iterations performed.
 
-                res["relative_error"]: float, model relative error.
+            res["violation"]: float
+                The violation at convergence. Fast HALS can be reformulated
+                as a projected gradient method, and this is the quantity
+                such a method would drive to zero.
 
-            ISM dictionary:
-                res['B']: list[NDArray]
-                    B[0] contains ISM metascores.
-                    B[1] contains list of view-mapping NDarrays.
+            res["relative_error"]: float
+                Model relative error.
 
-                res['HHIi']: Number of non-negligable values in concatenated features by component.
+        ISM dictionary:
+            res["factors"]: list[NDArray]
+                The shared-mode factors, the same name and shape NTF uses.
+                One shared mode today, so a list of length 1.
 
-                res['H_embed']: NDArray, NTF loadings in latent space.
+            res["metascores"]: NDArray
+                The shared mode, one row per observation. A convenience
+                alias for res["factors"][0].
 
-                res['Q_embed']: NDArray, NTF view loadings.
+            res["loadings"]: list[NDArray]
+                View mappings, one per view.
 
-                res['X_embed']: NDArray, Embedded views.
+            res["hhii"]: NDArray
+                Effective number of loaded columns per component, the
+                inverse Herfindahl-Hirschman index.
 
-                res["relative_error"]: float, model relative error.        """
+            res["H_embed"]: NDArray
+                NTF loadings in the latent space.
+
+            res["Q_embed"]: NDArray
+                NTF view loadings.
+
+            res["X_embed"]: NDArray
+                The embedded views.
+
+            res["n_iter"]: int
+                Number of integrations performed.
+
+            res["relative_error"]: float
+                Model relative error.
+
+        Earlier spellings, kept so that existing code keeps working. They
+        are the same objects, not copies, and nothing was removed:
+
+            res["B"]
+                For NTF, identical to res["factors"]. For ISM, the pair
+                [metascores, loadings] nested under one key.
+
+            res["HHIi"]
+                Identical to res["hhii"].
+
+        New code reads better with the named keys, which also match the
+        names used by the R interface.        """
         verbose = self.verbose
 
         if isinstance(X, np.ndarray):
@@ -1425,8 +1583,13 @@ class EnAInem(BaseEstimator):
                 "B": B,
                 "n_iter": n_iter,
                 "violation": violation,
-                "relative_error": relative_error
+                "relative_error": relative_error,
+                # Named alias for "B". The same objects under a name that says
+                # what they are, matching the R interface. "B" is kept because
+                # existing code uses it; neither is a copy.
+                "factors": B,
             }
+            self._store_fitted(res)
             if verbose >= 1:
                 print("fast-hals applied.")
             return res
@@ -1451,7 +1614,36 @@ class EnAInem(BaseEstimator):
                 "X_embed": embed.X,
                 "n_iter": n_iter,
                 "relative_error": error,
+                # Named aliases for the two halves of "B", and a lowercase
+                # spelling of HHIi, matching the R interface. "B" nests the
+                # two because of how the solver returns them, which says
+                # nothing about what they mean; these names do. No copies are
+                # made, and the original keys are kept for existing code.
+                # "factors" carries the shared-mode factors as a list, the
+                # same name and shape NTF uses. There is one shared mode
+                # today, so the list has length 1 and "metascores" is a
+                # convenience alias for it. Should ISM later integrate
+                # tensors sharing N-1 modes, this list simply grows and no
+                # new name is needed -- which is why it is a list now rather
+                # than when it first has to hold two.
+                #
+                # Decided for that extension, so the choice is not re-argued:
+                # with several shared modes "metascores" has no single
+                # referent, so the key is to be OMITTED rather than set to
+                # None. res["metascores"] then raises KeyError at the line
+                # that is wrong, where None would propagate and fail
+                # somewhere unrelated. Setting it to factors[0] was the
+                # alternative and is worse: an old script would get a real
+                # matrix that is subtly the wrong thing -- one mode of a
+                # multilinear shared structure read as if it summarized
+                # observations. The R wrapper cannot raise on $ access, so it
+                # returns NULL there and says so in print.ism instead.
+                "factors": [B],
+                "metascores": B,
+                "loadings": H_map,
+                "hhii": HHIi,
             }
+            self._store_fitted(res)
             
             if verbose >= 1:
                 print("ism applied.")

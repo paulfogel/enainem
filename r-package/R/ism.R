@@ -134,6 +134,11 @@ ism <- function(X, n_components, n_embed = n_components,
 
   structure(
     list(metascores     = label_metascores(res$B[[1]], X),
+         # The shared-mode factors as a list, the name and shape ntf() uses.
+         # One shared mode today, so length 1 and metascores is its single
+         # element. Should ISM later integrate tensors sharing all but one
+         # mode, this list grows and no new name is introduced.
+         factors        = list(label_metascores(res$B[[1]], X)),
          loadings       = label_loadings(res$B[[2]], X),
          hhii           = stats::setNames(as.integer(res$HHIi),
                                           component_labels(k)),

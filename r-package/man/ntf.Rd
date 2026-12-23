@@ -52,7 +52,11 @@ undetermined, and the backend warns.}
 }
 \value{
 An object of class \code{"ntf"}: a list with elements
-  \code{loadings} (a list of matrices, one per mode of \code{X}),
+  \code{factors} (a list of matrices, one per mode of \code{X}; these are
+  the mode factor matrices, called loadings in the PARAFAC literature,
+  named \code{factors} here so that \code{loadings} means one thing
+  across this package -- the per-view mappings returned by
+  \code{\link{ism}}),
   \code{relative_error}, \code{n_components} and \code{n_iter}.
 }
 \description{
