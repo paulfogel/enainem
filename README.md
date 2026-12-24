@@ -167,15 +167,49 @@ Measured on a 120 x 25 problem at rank 3, as NRMSE on the entries that were *not
 |---|---|---|---|
 | 40 scattered outliers at 12 x max | 5.0664 | **0.0064** | 792x |
 | 3 wholly corrupted columns | 0.8507 | **0.0063** | 135x |
-| nothing corrupted | 0.0062 | 0.0073 | the cost of the flag |
+| nothing corrupted | 0.0062 | 0.0073 | the cost of the flag, at this rank |
 
 In both corruption cases the mask contains exactly the corrupted entries: every outlier flagged, no clean entry flagged. Missing values are supported, and are simply never candidates for the mask.
 
+`init` has no effect under `robust=True`. The detector starts from a random point, because an SVD of data that may be corrupted is bent by the outliers it is looking for, and the refit that follows starts from an SVD of the data with those entries already masked out. Supplying `init='custom'` alongside `robust=True` warns, since the matrices passed are discarded.
+
+Because the detector is random, **a robust fit is reproducible only if `random_state` is pinned**. It defaults to 0, so repeated calls agree; pass an int of your own to vary it deliberately. Left at None, the mask and the factors differ from run to run.
+
 Sparse data needs one thing said about it. The scale the threshold is compared against is taken over the entries where the data is nonzero, because a model reproduces a sea of structural zeros almost exactly and including them collapses it. On a dense matrix the two sets coincide and this changes nothing. On the PMC study bundled here -- 4893 x 111, 91% zeros, no corruption present -- it is the difference between discarding 36% of the nonzero entries and discarding 4.9%, the latter being the same range as dense data. Inspecting `outliers_` before trusting a fit is still worth the minute it takes.
 
-What does not fail is sensitivity. On PMC with outliers injected at known positions, every configuration tried found 100% of them -- at 2x, 3x, 6x and 12x the data maximum, placed in zero and nonzero entries alike. It is specificity that goes, and it goes worst when there is least to find: 200 planted errors cost about 2,500 honest entries alongside them.
+What does not fail is sensitivity. On PMC with outliers injected at known
+positions, every configuration tried found 100% of them -- at 2x, 3x, 6x and
+12x the data maximum, placed in zero and nonzero entries alike. It is
+specificity that goes, and it goes worst when there is least to find: 200
+planted errors are caught in full, and cost about 60 honest entries alongside
+them.
 
-Three further limits. Specificity also falls off below about 3 x max for scattered corruption on dense data. Structured corruption combined with heavy missingness loses sensitivity from about 30% missing. And `robust=True` is not available for ISM -- it warns and fits without it -- nor for tensors, where it raises; neither path has been validated, and polishing ISM's preliminary NMF was tried and breaks the model.
+The cost on clean data grows with rank, and is the thing to know before
+switching the flag on speculatively. At rank 3 it is the 0.0073 above, some
+20%. At rank 15 on clean data the robust fit reaches a median NRMSE of 0.1405
+against 0.0085 for the ordinary fit on dense data, and 1.08 against 0.0063 on
+sparse -- a factor of 16 and of 170. The cause is not the amount trimmed:
+masking as many entries at random costs almost nothing. It is which entries.
+The detector removes the hardest to fit, which at high rank are precisely the
+ones the finer components exist to explain. If you do not know whether your
+data has outliers, fit without the flag first and compare.
+
+Two limits of detection. Specificity falls off below about 3x max for
+scattered corruption on dense data, and structured corruption combined with
+heavy missingness loses sensitivity from about 30% missing. Separately, a
+*sparse* matrix whose corruption fills whole rows or columns can be missed
+entirely at low rank -- 12 replicates in 20 catch nothing at true rank 3,
+while rank 15 is clean -- because such corruption inflates the very scale the
+threshold is measured against. Raising `target_polish_tau` towards 5e-2 fixes
+that case; it is not the default because on PMC it discards 1,503 more real
+entries for no detection gain.
+
+`robust=True` is not available for ISM, which warns and fits without it, nor
+for tensors, where it raises; neither path has been validated. Polishing ISM's
+preliminary NMF was tried and does not pay: scored on the entries the detector
+keeps it ties the unpolished fit, 0.806144 against 0.806482, while moving the
+published figure because a robust fit is then scored on entries it was told to
+ignore.
 
 The figures come from `tests/test_polish.py`, which pins every seed and asserts them to three decimals, so they cannot drift without a test failing. `experiments/robust_polish/` holds the measurements behind the design, including the alternatives that were tried and rejected, and `METHODS.md` there derives why a binary weight keeps fast-HALS where a continuous one does not.
 

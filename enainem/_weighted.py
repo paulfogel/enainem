@@ -1,36 +1,20 @@
 """Weighted fast-HALS: factorization with missing values and no imputation.
 
-Minimizes
+Minimizes ``|| M * (X - [[B_0, ..., B_{n-1}]]) ||_F^2`` with M the 0/1
+indicator of the observed entries, so missing values contribute nothing to the
+loss. Nothing is filled in, and the factors are never asked to explain a value
+that was not measured.
 
-    || M * (X - [[B_0, ..., B_{n-1}]]) ||_F^2
-
-with M the 0/1 indicator of the observed entries, so missing values contribute
-nothing to the loss. Nothing is filled in, and the factors are never asked to
-explain a value that was not measured.
-
-Where the weight enters
------------------------
-Work in the mode-d unfolding, X_(d) ~ B_d @ H.T with H the Khatri-Rao product
-of the other factors, and hold every component but r fixed. Writing
-b = B_d[:,r], h = H[:,r] and R for the residual with component r removed, the
-objective restricted to b is
-
-    f(b) = sum_i sum_j M[i,j] (R[i,j] - b[i] h[j])^2
-
-The decisive structure is that b[i] appears only in row i, so f splits into
-n_d independent scalar problems. Differentiating the i-th,
-
-    df/db[i] = -2 sum_j M[i,j] h[j] (R[i,j] - b[i] h[j])  =  0
+The one structural difference from the unweighted solver: for row i of mode d,
 
     b[i] = ( sum_j M[i,j] R[i,j] h[j] ) / ( sum_j M[i,j] h[j]^2 )
 
-Unweighted, M is all ones and the denominator collapses to sum_j h[j]^2 =
-HtH[r,r], one scalar shared by every row -- which is what lets the ordinary
-solver work through the Gram matrix. Under a mask it does not collapse: the
-curvature seen by row i depends on which of its entries were observed. That
-row-dependent denominator is the entire difference. The alternating structure
-is unchanged, and the projection b <- max(b, 0) remains exact, because the
-constraint is still separable across the entries of b.
+Unweighted, the denominator collapses to ``HtH[r,r]``, one scalar shared by
+every row, which is what lets the ordinary solver work through the Gram
+matrix. Under a mask it does not collapse: the curvature seen by row i depends
+on which of its entries were observed. The alternating structure is unchanged
+and ``b <- max(b, 0)`` remains exact. Derivation:
+experiments/robust_polish/METHODS.md, section 1.
 
 Two equivalent formulations
 ---------------------------
@@ -76,6 +60,8 @@ from typing import Tuple, Union
 
 import numpy as np
 from numpy.typing import NDArray
+
+from ._common import EPSILON, _ensure_minimum, _generate_tensor
 from sklearn.utils.validation import check_random_state
 
 # Above this fraction of missing entries the `sparse` correction stops being
@@ -137,7 +123,6 @@ def fit_weighted_coordinate_descent(
     B, n_iter, scaled_violation, relative_error
         `relative_error` is computed over the observed entries only.
     """
-    from .core import EPSILON, _ensure_minimum, _generate_tensor
 
     n_dims = X.ndim
     n_components = B[0].shape[1]

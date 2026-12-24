@@ -168,7 +168,7 @@ masked residual explicitly becomes cheaper; the implementation holds both forms
 and dispatches on the fraction missing, the two agreeing to machine precision,
 with the crossover measured near 15% on a 4894 × 111 problem at rank 10.
 
-### 1.7 The guarantee is local — which is where the mask's floor comes from
+### 1.7 The guarantee is local
 
 The scalar update is well posed only when row $i$ has at least one observed
 entry weighted by a nonzero $h_j$. A row with no observed value leaves that row
@@ -502,6 +502,123 @@ mean, or that constant calibrated against these residuals rather than assumed
 -- is the open problem. Until it is solved, sparse data with structured
 outliers is outside what this feature handles.
 
+### The floor is gone
+
+Proposed on 24 Dec 2026: drop both row/column parameters and replace them with
+a single `MINIMUM_N_PER_ROW_COLUMN`, default 3, on the reasoning that the
+coupled pair was too complex and that the simpler rule might fix sparse
+structured corruption.
+
+It does not fix it, and the prediction that it would not was made before the
+run: in the failing replicates the corrupted entries are never flagged at all,
+their weights sitting at 1.2e-02 to 1.9e-02 against a `tau` of 1e-2. The floor
+and its guard act only on entries the threshold has already condemned, so no
+value of either can reach entries that passed it. Measured over ten
+replicates, worst case:
+
+| data   | kind | true | guess | current          | min 3, no guard  |
+|--------|------|------|-------|------------------|------------------|
+| sparse | col  |    3 |     3 | 0%,   0, 0.4294  | 0%,   0, 0.4294  |
+| sparse | col  |   15 |    15 | 100%, 0, 0.0400  | 98%,  0, 0.0456  |
+| dense  | col  |    3 |     3 | 100%, 0, 0.0067  | 98%,  0, 0.0817  |
+| dense  | col  |    3 |    15 | 100%, 0, 0.0043  | 98%,  0, 0.0049  |
+| dense  | col  |   15 |    15 | 100%, 0, 0.0105  | 98%,  0, 0.0134  |
+
+Scattered corruption is unchanged everywhere. Structured corruption loses two
+points of sensitivity on dense data, because without a weight guard the floor
+restores 3 outliers per corrupted column; at rank 3 that costs a factor of
+twelve in accuracy.
+
+The simplification was taken anyway, in a stronger form, because the
+restoration had already become unreachable when the guard was raised to
+`max(_MIN_RESTORE_WEIGHT, tau)`. That is provable rather than measured:
+`keep` is `D >= tau`, so every entry the threshold excludes has `D < tau` and
+can never clear a cutoff of `tau` or above. Both parameters are therefore
+gone and `_mask_from_weights` is its first line, `(D >= tau) & observed`. The
+51 tests pass unchanged, as they must for a transformation that provably
+cannot alter the result.
+
+A line may now be left empty. That is not new: under the guard, dense
+structured corruption already emptied all 24 corrupted columns, and that case
+is among the validated ones. A weight rule that is not a bare threshold would
+need the floor back, and its guard rethought alongside.
+
 Still open: detection occasionally missing an entire corrupted column at 52%
 zeros (survivors of 120 in the table above) is not the floor's doing and has
 not been diagnosed.
+
+## 10. What the package actually does, measured through the package
+
+Every figure in sections 1 to 9 came from a hand-rolled replication of the
+pipeline, not from `EnAInem(robust=True)`. The two differ, and the difference
+was a defect: the harness started stage 1 from a random point, while the
+estimator starts it from `init`, default `nndsvd` -- an SVD of the corrupted
+matrix. Over 40 replicates at rank 3 with scattered outliers, that start
+missed outliers in 6 of 40 replicates on sparse data and 5 of 40 on dense,
+falling to 90% caught, where a random start missed none in 40 of either. The
+iteration schedule was ruled out first: the harness gives 100% at both 12x40
+and 1x200.
+
+Stage 1 is a detector and must not start from an SVD of the data it screens.
+The refit is the mirror image and keeps `nndsvd`, because by then the flagged
+entries are masked out and the SVD is of cleaned data. Detector random, refit
+nndsvd.
+
+With that corrected, the table below is `EnAInem(robust=True)` at its
+defaults, 20 replicates per cell, worst case rather than median:
+
+| data   | kind       | true | guess | fails/20 | min caught | max false | worst NRMSE |
+|--------|------------|------|-------|----------|------------|-----------|-------------|
+| dense  | scattered  |    3 |     3 |        0 |       100% |         0 |      0.0070 |
+| dense  | scattered  |    3 |    15 |        0 |       100% |         0 |      0.0051 |
+| dense  | scattered  |   15 |     3 |        0 |       100% |         0 |      0.4802 |
+| dense  | scattered  |   15 |    15 |        0 |       100% |         0 |      0.0239 |
+| dense  | structured |    3 |     3 |        0 |       100% |         0 |      0.0068 |
+| dense  | structured |    3 |    15 |        0 |       100% |         0 |      0.0050 |
+| dense  | structured |   15 |     3 |        0 |       100% |         0 |      0.4808 |
+| dense  | structured |   15 |    15 |        0 |       100% |         0 |      0.0276 |
+| sparse | scattered  |    3 |     3 |        0 |       100% |         0 |      0.0795 |
+| sparse | scattered  |    3 |    15 |        0 |       100% |         0 |      0.0032 |
+| sparse | scattered  |   15 |     3 |        0 |       100% |         0 |      0.6568 |
+| sparse | scattered  |   15 |    15 |        0 |       100% |         0 |      0.0501 |
+| sparse | structured |    3 |     3 |       12 |         0% |         0 |      0.4889 |
+| sparse | structured |    3 |    15 |       12 |         0% |         0 |      0.0029 |
+| sparse | structured |   15 |     3 |        0 |       100% |         0 |      0.6390 |
+| sparse | structured |   15 |    15 |        0 |       100% |         0 |      0.0539 |
+
+Twelve of sixteen cells are clean. The figures near 0.48 to 0.66 at a guessed
+rank of 3 against a true rank of 15 are under-ranking, with detection at 100%
+in every one of them, and are unrelated to robustness.
+
+The remaining failure is narrower than section 9 reported: sparse structured
+corruption fails only at *low true rank*, and is clean at true rank 15. That
+is the mechanism of section 9 confirmed rather than restated. The failure
+needs the clean data to be fitted very well, so that the corrupted entries
+command almost the whole mean squared residual and inflate the scale that
+judges them. At true rank 15 the honest residuals are large enough to hold the
+scale up by themselves, and detection is perfect.
+
+### Restarts belong in the refit, not in stage 1
+
+Consensus over several random stage-1 starts -- flag an entry if at least 3 of
+5 starts flag it -- was measured and buys nothing: it matches a single random
+start to four decimals on both scattered cases (0.0057 sparse, 0.0065 dense)
+for five times the stage-1 cost, and changes nothing on sparse structured
+corruption, where every start misses together because the failure is
+systematic rather than a bad basin.
+
+Selection among stage-1 starts is in any case ill posed. Each start converges
+to a different weight field, hence a different polished target, so their
+losses are computed against different data and a start that flags more is
+rewarded for explaining less. Selecting instead on the refit's loss over kept
+entries repeats the error that section 4 records for `relative_error`:
+different masks are different entry sets, and discarding more always fits the
+remainder better. Only a fixed kept-count makes stage-1 losses comparable,
+which reintroduces the trim fraction that Target Polish exists to avoid.
+
+Refit restarts are the opposite case and are well posed: every restart shares
+one mask, so the masked objective is over one entry set and the comparison is
+valid. The evidence that they are wanted is in the table above -- sparse
+scattered at rank 3 reaches 0.0795 in its worst replicate against a typical
+0.0057, with detection perfect, which is the refit landing badly once in 20.
+

@@ -1,49 +1,27 @@
 """Target Polish: outlier-resistant factorization.
 
 Rather than modify the loss, Target Polish modifies the *target*. A weight
-``D`` in [0, 1] is derived from the current residual by a robust loss, and the
-data is pulled toward its mean where the residual is large::
+``D`` in [0, 1] is derived from the current residual, and the data is pulled
+toward its mean where the residual is large::
 
     DX = avg * (1 - D) + D * X
 
-Ordinary fast-HALS then runs against ``DX``. An outlying entry is softened
-rather than down-weighted inside the solver, so the fast Cython kernel is used
-unchanged. The polished target is refreshed only when it has moved by more
-than ``target_polish_threshold``, and that test is made on a strided subsample
-to keep it cheap.
+Ordinary fast-HALS then runs against ``DX``, so the Cython kernel is used
+unchanged. Weights are computed against the real ``X``, never against ``DX``.
 
-The polished fit is a *detector*, not an estimate: its factors are discarded.
-On column-corrupted data its own NRMSE is 8.39, worse than not fitting at all,
-while its residual ranking is perfect. Its final weights are thresholded into a
-binary mask and the data is refitted through that mask by the missing-value
-solver, from a FRESH random start. Once the weights are binary the
-Khatri-Rao separation survives (appendix C.3), so no weighted multiplicative
-refit is needed. Reusing the detector's factors instead of starting cold costs
-a factor of 30 on the first round; see METHODS.md in experiments/robust_polish.
+The polished fit is a *detector*, not an estimate: its factors are discarded,
+its final weights are thresholded into a binary mask, and the data is refitted
+through that mask from a fresh start.
 
-Isolation
----------
-This is a complete solver in its own right, deliberately duplicating the HALS
-loop of ``_fit_coordinate_descent`` instead of threading a flag through it. In
-version 1.x the two were interleaved and neither was easy to read. The cost of
-separation is one copy of a loop; the benefit is that the ordinary path has no
-polish code in it at all, and this file can be changed without touching it.
+A complete solver in its own right, deliberately duplicating the HALS loop of
+``_fit_coordinate_descent`` rather than threading a flag through it.
 
-Status
-------
-Reachable from ``EnAInem`` as ``robust=True`` since 2.2.0, and still callable
-directly. The public path refuses tensors: the code here handles any number of
-modes, but no tensor has been tested, and the evidence behind this solver is
-synthetic matrices only (experiments/robust_polish/METHODS.md).
+Reachable from ``EnAInem`` as ``robust=True``. The public path refuses
+tensors: the code handles any number of modes, but none has been tested.
 
-Until 2.2.0 this offered three robust losses and ended in a weighted
-multiplicative refit against the true data. CIM is now the only loss and the
-refit is a masked fast-HALS from a cold start; the retired losses and the
-retired refit are reproduced under experiments/robust_polish so the findings
-that removed them can be re-run.
+Design decisions and the measurements behind them:
+experiments/robust_polish/DECISIONS.md. Experiments: METHODS.md beside it.
 
-Reference
----------
 Fogel et al., "The Target Polish: a new approach to outlier-resistant
 non-negative matrix and tensor factorization".
 """
@@ -53,80 +31,46 @@ from typing import Tuple, Union
 import numpy as np
 from numpy.typing import NDArray
 
-# Weight below which a deficient line's entry is not worth restoring: a line
-# that is corrupt throughout stays empty instead of taking outliers back.
-_MIN_RESTORE_WEIGHT = 1e-3
+from ._common import (
+    EPSILON,
+    ConvergenceWarning,
+    norm,
+    _ensure_minimum,
+    _generate_tensor,
+    _my_update_coordinate_descent,
+)
+from ._init import _initialize_ntf
+from ._weighted import fit_weighted_coordinate_descent
 
-
-def _restore_floor(tau):
-    """The weight below which the floor may not restore an entry.
-
-    `_MIN_RESTORE_WEIGHT` was calibrated against scattered outliers, whose
-    weights land near 1e-31, so 1e-3 was far below anything the detector
-    condemned and the guard did what its docstring says: a line corrupt
-    throughout stayed empty. Corruption that fills a line is different. The
-    model partly accommodates it, so its weights land just under `tau` --
-    measured at 9.65e-03 against tau=1e-2 -- above the constant, and the floor
-    pushed them back in: `2 * n_components` outliers per corrupted column,
-    enough to pull the refit from 0.0037 to 0.1237.
-
-    Taking the larger of the constant and `tau` restores the intent: an entry
-    the threshold condemned is never restored, whatever the scale of its
-    weight. Over the true-rank x guessed-rank design, both corruption types,
-    dense and sparse, it raises median sensitivity on sparse column corruption
-    from 75-95% to 100%, adds no false positive, and leaves the twelve cells
-    not involving sparse column corruption unchanged to four decimals.
-
-    It does not make that case usable: read as the worst of ten replicates,
-    sparse data with structured outliers still catches nothing in four
-    replicates of ten at low true rank, for a reason this cutoff does not
-    touch -- the outliers inflate the CIM scale that judges them. See
-    experiments/robust_polish/METHODS.md, section 9.
-
-    Since `keep` is `D >= tau`, this makes the restoration loop unreachable:
-    it is kept because the floor is the thing being bounded, and a future
-    weight rule that is not a bare threshold would need it again. Removing it
-    outright is the obvious simplification and wants its own round.
-    """
-    return max(_MIN_RESTORE_WEIGHT, tau)
 # Solver iterations between target refreshes on the missing-value path.
 _MASKED_INNER = 40
 
+# Tolerance for the refit, independent of the caller's. Measured over 20
+# replicates: 1e-6 to 1e-4 costs nothing and saves a third of the iterations,
+# while 1e-3 and looser break the restart comparison before they degrade any
+# single fit -- under-converged candidates get ranked on noise.
+_REFIT_TOL = 1e-4
+
 
 def cim_weights(X: NDArray, B: list) -> NDArray:
-    """Correntropy weights in [0, 1] from the current residual, large where the
-    fit is good.
+    """Correntropy weights in [0, 1], large where the fit is good.
 
-    ``exp(-E^2 / sigma^2)`` redescends: a grossly outlying entry gets a weight
-    of order 1e-31 rather than merely a small one, which is what lets the
-    weights be thresholded into a mask at all. Huber's ``c/|E|`` never
-    approaches zero and leaves no gap to threshold in; both it and the
-    column-wise L21 were measured and retired (see experiments/robust_polish).
+    ``exp(-E^2/sigma^2)`` redescends, so a grossly outlying entry gets a
+    weight of order 1e-31 rather than merely a small one -- which is what
+    makes the weights thresholdable into a mask.
 
-    ``sigma^2`` is ``nanmean(E^2)``, which the outliers themselves inflate.
-    That is deliberate: these residuals are heteroscedastic, so a tight robust
-    scale reads honest spread as contamination -- a MAD scale drops 978 of
-    2,960 clean entries on scattered corruption. The scale wants to be
-    generous, and being contaminated is a cheap way to be generous.
+    ``sigma^2`` is the mean squared residual over entries where the data is
+    nonzero. The outliers inflate it, which is deliberate: these residuals are
+    heteroscedastic and a tight robust scale reads honest spread as
+    contamination. Restricting it to nonzero entries matters only on sparse
+    data, where including the structural zeros collapses the mean.
 
     ``nan*`` throughout, so a missing entry contributes to no global quantity.
-    On complete data this is identical to the plain form.
     """
-    from .core import EPSILON, _generate_tensor
 
     residual = X - _generate_tensor(B)
     squared = np.square(np.nan_to_num(residual))
 
-    # The scale is taken over the entries where the data is nonzero, not over
-    # every entry.  On a dense matrix the two are the same set, so this changes
-    # nothing there; on a sparse one it is the difference between working and
-    # not.  A model reproduces a sea of structural zeros almost exactly, so
-    # including them collapses the mean and a threshold calibrated against it
-    # then condemns the real values: on the PMC study, 91% zeros and no
-    # corruption present, the scale over all entries discards 36% of the
-    # nonzero data and the scale over nonzero entries discards 4.9%.  With 200
-    # planted outliers, 2,462 false positives against 54, detection unchanged
-    # at 100% either way.
     live = np.isfinite(residual) & (np.nan_to_num(X) != 0)
     if not live.any():                      # all-zero input: nothing to scale by
         live = np.isfinite(residual)
@@ -148,17 +92,43 @@ def fit_polished_coordinate_descent(
     target_polish_threshold: float = 0.05,
     target_polish_tau: float = 1e-2,
     return_mask: bool = False,
+    return_weights: bool = False,
+    n_restarts: int = 1,
 ) -> Tuple[list[NDArray], int, float, float]:
     """Outlier-resistant fast-HALS.
 
     Signature and return value match ``_fit_coordinate_descent``, with the
-    three polish settings added. Missing values are not supported: polishing
-    pulls the target toward its mean, which has no meaning for an entry that
-    was never measured.
+    polish settings added. Missing values are supported and are never
+    candidates for the mask: the polished target keeps NaN wherever the data
+    does, so nothing is invented for an entry that was never measured.
+
+    Parameters
+    ----------
+    return_mask: bool, default=False
+        Append ``keep`` to the return: True where an entry was used, False
+        where it was rejected or missing.
+
+    n_restarts: int, default=1
+        Refits to run, keeping the one with the lowest objective over the kept
+        entries. Every restart shares one mask, so that comparison is over a
+        single entry set and is valid; comparing fits across different masks
+        is not, since discarding more always fits the remainder better. The
+        first start is the deterministic one; the rest are random.
+
+    return_weights: bool, default=False
+        Append ``keep``, ``D`` and ``B_stage1``. ``D`` is the detector's final
+        weight field, ``exp(-E^2/scale)``, and is the way to recover the
+        residuals it saw without re-running it: ``-log(D)`` is ``E^2/scale``,
+        so ratios between entries are free of the scale. ``B_stage1`` is the
+        detector's own factors, before the refit replaced them -- note that
+        the returned ``B`` is the refit's, not the detector's. Diagnostic
+        only; takes precedence over ``return_mask``.
 
     Returns
     -------
     B, n_iter, scaled_violation, relative_error
+        and ``keep`` with ``return_mask``, or ``keep, D, B_stage1`` with
+        ``return_weights``.
     """
     import warnings
     from functools import reduce
@@ -167,15 +137,6 @@ def fit_polished_coordinate_descent(
     from sklearn.utils.extmath import safe_sparse_dot
     from scipy.linalg import khatri_rao
 
-    from ._weighted import fit_weighted_coordinate_descent
-    from .core import (
-        EPSILON,
-        ConvergenceWarning,
-        _ensure_minimum,
-        _generate_tensor,
-        _my_update_coordinate_descent,
-        norm,
-    )
 
     observed = ~np.isnan(X)
     complete = bool(observed.all())
@@ -185,6 +146,16 @@ def fit_polished_coordinate_descent(
     n_components = B[0].shape[1]
     rng = check_random_state(random_state)
     shuffle = False
+
+    # Stage 1 is a detector and must not start from an SVD of the data it is
+    # meant to screen: the caller's B comes from the estimator's `init`, whose
+    # default is nndsvd of the *corrupted* matrix. Random here, nndsvd for the
+    # refit below, where the flagged entries are already masked out. Modes the
+    # caller holds fixed are left alone.
+    B = [
+        rng.random_sample(b.shape).astype(b.dtype) + 0.1 if upd else b
+        for b, upd in zip(B, update)
+    ]
 
     # Normalize components prior to the updating loop.
     avg_component = (np.nanmean(X) / n_components) ** (1 / n_dims)
@@ -279,36 +250,47 @@ def fit_polished_coordinate_descent(
     else:
         D = cim_weights(X, B)
 
+    B_stage1 = [b.copy() for b in B]
     keep = _mask_from_weights(D, observed, n_components, target_polish_tau)
 
-    # Cold, and deterministic: nndsvd of the data with the flagged entries
-    # zeroed. The usual objection to nndsvd here -- that it takes an SVD of a
-    # corrupted matrix, so the start is bent by the outliers -- does not apply
-    # once they are masked out. Random starts give the same accuracy on every
-    # case measured, but are not reproducible.
-    from .core import _initialize_ntf
+    # Cold. The flagged entries go in as NaN, which _initialize_ntf mean-fills
+    # before the SVD; zeros would assert that an outlier's true value is zero.
+    # The refit sees the same NaNs, so start and solver agree on what is
+    # missing.
+    masked = np.where(keep, X, np.nan)
+    rng_restart = check_random_state(random_state)
+    best = None
+    for start in range(max(1, n_restarts)):
+        if start == 0:
+            cold = _initialize_ntf(masked, n_components, None, "nndsvd", False,
+                                   random_state)
+        else:
+            cold = [
+                rng_restart.random_sample(b.shape).astype(b.dtype) + 0.1
+                if upd else b.copy()
+                for b, upd in zip(B_stage1, update)
+            ]
+        cand, n_it, viol, _ = fit_weighted_coordinate_descent(
+            masked, cold, update, l1_reg, l2_reg, _REFIT_TOL, max_iter,
+            random_state, verbose,
+        )
+        # One mask for every restart, so the objective is over one entry set
+        # and the comparison between them is valid.
+        obj = norm(X[keep] - _generate_tensor(cand)[keep])
+        if best is None or obj < best[0]:
+            best = (obj, cand, n_it, viol)
+    _, B, n_iter_refit, scaled_violation = best
 
-    # The flagged entries go in as NaN, not as zeros: _initialize_ntf fills
-    # them with the observed mean before the SVD (which cannot take a NaN),
-    # which is the neutral statement about an entry whose value is in doubt.
-    # Zeroing them would assert that the outlier's true value is zero, and
-    # entries are flagged for sitting far from the fit, usually above it. The
-    # refit below sees the same NaNs, so start and solver agree on what is
-    # missing. Measured either way on dense and sparse data: identical to four
-    # decimals, so this is for consistency, not for accuracy.
-    cleaned = np.where(keep, X, np.nan)
-    cold = _initialize_ntf(cleaned, n_components, None, "nndsvd", False,
-                           random_state)
-    B, n_iter_refit, scaled_violation, _ = fit_weighted_coordinate_descent(
-        np.where(keep, X, np.nan), cold, update, l1_reg, l2_reg,
-        tol, max_iter, random_state, verbose,
-    )
+    _zero_dead_lines(B, keep)
 
     fitted = _generate_tensor(B)
     # Over the entries the fit actually used, not every observed entry: the
     # outliers are observed, and the model refuses to reproduce them by design,
     # so scoring against them returns ~0.99 however well the fit went.
     relative_error = norm(X[keep] - fitted[keep]) / max(norm(X[keep]), EPSILON)
+    if return_weights:
+        return (B, max(n_iter, n_iter_refit), scaled_violation, relative_error,
+                keep, D, B_stage1)
     if return_mask:
         return (B, max(n_iter, n_iter_refit), scaled_violation, relative_error,
                 keep)
@@ -316,58 +298,32 @@ def fit_polished_coordinate_descent(
 
 
 def _mask_from_weights(D, observed, n_components, tau):
-    """Threshold the weights, then keep every line identifiable.
+    """Keep the entries whose weight clears the threshold.
 
-    A row or column with fewer than ``n_components`` surviving entries cannot
-    determine its ``n_components`` factor values, so a deficient line gets its
-    best-weighted entries restored -- but only those still above
-    ``_MIN_RESTORE_WEIGHT``, so a line that is corrupt throughout stays empty
-    rather than having outliers pushed back into it.
-
-    The floor is capped at half of what was *measured* in the line, not half
-    its length: uncapped, ``2 * n_components`` exceeds the line at high rank,
-    every line is permanently deficient and the guard restores everything.
-
-    One pass over each axis is enough -- restoration only ever adds entries, so
-    fixing one axis cannot push the other back below its floor.
-    
-
-    Known limitation: on data that is sparse by construction, with corruption
-    filling whole columns, the floor retains `2 * n_components` flagged
-    entries per corrupted column. They are correctly identified and kept
-    anyway, and at a large magnitude that is enough to spoil the refit. See
-    experiments/robust_polish/METHODS.md, section 9. Dense data and scattered
-    corruption are unaffected.
+    The whole of the mask. An identifiability floor that restored entries to
+    deficient lines was removed once it became unreachable; a weight rule that
+    is not a bare threshold would need it back. ``n_components`` is kept for
+    callers and unused. See DECISIONS.md.
     """
-    import numpy as np
+    return (D >= tau) & observed
 
-    # tau has about one order of magnitude of room, not thirty.  Above 1e-2 the
-    # threshold starts condemning honest data once nothing has inflated the
-    # scale: on clean data tau=0.5 trims 416 of 3,000 entries and costs a factor
-    # of two, tau=1e-2 trims 82.  Below 1e-2 column corruption is missed
-    # entirely -- a corrupted column is partly accommodated by the model, so its
-    # weights land near 1e-3 rather than the 1e-31 of a scattered outlier.
-    keep = (D >= tau) & observed
-    for axis in range(keep.ndim):
-        moved_keep = np.moveaxis(keep, axis, 0)
-        moved_D = np.moveaxis(D, axis, 0)
-        moved_obs = np.moveaxis(observed, axis, 0)
-        flat_keep = moved_keep.reshape(moved_keep.shape[0], -1)
-        flat_D = moved_D.reshape(moved_D.shape[0], -1)
-        flat_obs = moved_obs.reshape(moved_obs.shape[0], -1)
-        # lines run across the remaining axes, so iterate the other way round
-        for k in range(flat_keep.shape[1]):
-            line_keep = flat_keep[:, k]
-            floor = min(2 * n_components, int(flat_obs[:, k].sum()) // 2)
-            if line_keep.sum() >= floor:
-                continue
-            line_D = flat_D[:, k]
-            for idx in np.argsort(-line_D):
-                if line_keep.sum() >= floor or line_D[idx] < _restore_floor(tau):
-                    break
-                if flat_obs[idx, k]:
-                    line_keep[idx] = True
-    return keep
+
+def _zero_dead_lines(B, keep):
+    """Zero the loadings of any line the mask emptied, in place.
+
+    A rejected line has no data left to update its loadings from, so they
+    would keep whatever the initializer gave them, which looks like an
+    estimate and is not. A dead line's loadings enter only its own
+    reconstruction, so this cannot disturb any other entry.
+
+    After the refit, never to its start: zeroing the start changes the
+    trajectory.
+    """
+    for mode in range(len(B)):
+        others = tuple(d for d in range(keep.ndim) if d != mode)
+        dead = ~keep.any(axis=others)
+        if dead.any():
+            B[mode][dead] = 0.0
 
 
 def _polished_weights_masked(X, B, observed, update, l1_reg, l2_reg,
@@ -382,8 +338,6 @@ def _polished_weights_masked(X, B, observed, update, l1_reg, l2_reg,
     missing-value fast-HALS rather than the plain one, which costs 1.35x to
     2.15x on complete data and is why this path is not used there.
     """
-    from ._weighted import fit_weighted_coordinate_descent
-
     avg = np.nanmean(X)
     X0 = np.nan_to_num(X)
     refreshes = max(1, max_iter // _MASKED_INNER)

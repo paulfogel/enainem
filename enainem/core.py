@@ -50,28 +50,31 @@ from sklearn.utils.validation import (
 # The four imports below reach into scikit-learn internals: _update_cdnmf_fast,
 # and norm, _BaseNMF, _check_init and _update_coordinate_descent from _nmf,
 # plus _param_validation above. None carries a stability guarantee, and they
-# have broken twice: once when check_array's force_all_finite was renamed to
-# ensure_all_finite in 1.6 and removed in 1.8, and once earlier in the same
-# area. An ImportError or an unexpected TypeError from this region after a
-# dependency upgrade almost certainly starts here.
+# have broken twice. An ImportError or an unexpected TypeError from this region
+# after a dependency upgrade almost certainly starts here.
 #
-# Two things guard it. pyproject.toml caps scikit-learn below 2.0, and the
-# test workflow builds against Python 3.10 through 3.13 and records the
-# versions it resolved. A release that fails there should be excluded by an
-# explicit bound rather than silently tolerated.
+# Two things guard it: pyproject.toml caps scikit-learn below 2.0, and the test
+# workflow builds against Python 3.10 through 3.13 and records the versions it
+# resolved. A release that fails there should be excluded by an explicit bound
+# rather than silently tolerated.
 #
-# The alternative, dropping the Cython kernel for the pure-NumPy solver in
-# _weighted.py, was measured and rejected: the kernel is faster (1.13x at
-# 4894 x 111 rank 10, up to 2.8x on small problems), and routing the ISM
-# workflow through the NumPy path changed a published figure from 0.7438 to
-# 0.8006. The two agree to 9 significant figures on a single call, so the
-# divergence is in the workflow's repeated reuse of the solver, not the
-# kernel. That is not understood and is worth understanding before anyone
-# revisits this.
+# Dropping the Cython kernel for the pure-NumPy solver in _weighted.py was
+# measured and rejected; see experiments/robust_polish/DECISIONS.md.
 # ---------------------------------------------------------------------------
-from sklearn.decomposition._cdnmf_fast import _update_cdnmf_fast
-from sklearn.decomposition._nmf import norm, _BaseNMF, _check_init, _update_coordinate_descent
+from sklearn.decomposition._nmf import _BaseNMF, _check_init, _update_coordinate_descent
 
+from ._common import (
+    EPSILON,
+    ConvergenceWarning,
+    OptimizationWarning,
+    custom_showwarning,
+    norm,
+    _ensure_minimum,
+    _generate_tensor,
+    _my_update_coordinate_descent,
+    _nan_to_0,
+)
+from ._init import _SVD_SEED, _initialize_ntf, _nndsvd, _svd
 from ._polish import fit_polished_coordinate_descent
 
 
@@ -90,348 +93,20 @@ def _polished_with_mask(*args, **kwargs):
 _polished_with_mask.last_mask = None
 from ._weighted import fit_weighted_coordinate_descent
 
-# The truncated SVD used by _nndsvd is iterative and starts from a random
-# vector. NNDSVD exists to give a deterministic, data-driven starting point, so
-# that vector is an implementation detail rather than a modelling choice: it
-# takes a fixed seed of its own and ignores the estimator's random_state. This
-# is deliberately not exposed as a parameter -- varying it varies nothing worth
-# varying, and changes results only at the 1e-13 level. Against enAInem 1.3.5
-# on a 4894 x 111 two-view problem at rank 10, fixing it moved the factors by
-# at most 1.7e-13 and the relative errors by at most 2.2e-16.
-_SVD_SEED = 0
 
-EPSILON = np.finfo(np.float32).eps
 
-class ConvergenceWarning(UserWarning):
-    """Custom warning to capture convergence problems"""
 
-class OptimizationWarning(UserWarning):
-    """Custom warning to capture optimization problems"""
 
 # Define a custom showwarning function
-def custom_showwarning(message, category, filename, lineno, file=None, line=None):
-    print(f"{category.__name__}: {message}")
 
 # Set the custom showwarning function
 warnings.showwarning = custom_showwarning
 
-def _svd(
-    X: NDArray,
-    k: int,
-    use_randomized_svd: bool,
-) -> Tuple[NDArray, NDArray, NDArray]:
-    """Apply full or truncated SVD.
 
-    X must be finite. Missing values are filled with the observed mean in
-    `_initialize_ntf`, before `_nndsvd` and therefore before this is reached,
-    so nothing here has to cope with them: neither scipy.sparse.linalg.svds
-    nor numpy.linalg.svd accepts a NaN. That fill affects the starting point
-    only -- the solver that follows excludes missing entries from the loss
-    rather than imputing them.
 
-    Which routine runs depends on the rank asked for. Below the smaller
-    dimension, a truncated SVD: scipy.sparse.linalg.svds by default, or
-    sklearn's randomized_svd with `use_randomized_svd`. Both are iterative and
-    start from a random vector, so both are given `_SVD_SEED` rather than the
-    estimator's `random_state`, which makes the initialization deterministic.
-    At the smaller dimension or above, numpy.linalg.svd computes the full
-    decomposition and no seed is involved at all.
 
-    Parameters
-    ----------
-    X:          (nobs, ndim) data matrix. Must be finite.
-    k:          number of singular values/vectors to find.
-    use_randomized_svd:
-                use sklearn's randomized_svd in place of
-                scipy.sparse.linalg.svds for the truncated case.
 
-    There is deliberately no random_state here. Both truncated routines are
-    seeded with the module constant `_SVD_SEED`, so the initialization does
-    not move with the estimator's seed. The parameter used to be accepted
-    and then ignored, which said the opposite.
 
-    Returns
-    -------
-    U, s, V:    singular values and vectors (see numpy.linalg.svd and
-                scipy.sparse.linalg.svds for details). The sign convention is
-                fixed below so that Vt has a non-negative median, which
-                matters because what follows splits the result into positive
-                and negative parts.
-    """
-    if k < min(X.shape):
-        # _SVD_SEED, not random_state: see the note where it is defined.
-        if use_randomized_svd:
-            U, s, Vt = randomized_svd(X, k, random_state=_SVD_SEED)  # type: ignore
-        else:
-            U, s, Vt = svds(X, k, random_state=_SVD_SEED)  # type: ignore
-
-    else:
-        U, s, Vt = np.linalg.svd(X, full_matrices=False)
-        U = U[:, :k]
-        s = s[:k]
-        Vt = Vt[:k, :]
-
-    # Ensure a majority of positive elements in Vt
-    if np.median(Vt) < 0:
-        U, Vt = -U, -Vt
-
-    if k == 1:
-        U, Vt = U[:, 0], Vt[0, :]
-
-    return (U, s, Vt.T)
-
-def _nndsvd(
-    X: NDArray,
-    n_components: int,
-    use_randomized_svd: bool,
-    dim_order: list[int],
-    eps=1e-6,
-) -> list[NDArray]:
-    """Generalize NNDSVD to tensors, for NTF initialization.
-
-    NNDSVD builds a non-negative starting point from a truncated SVD rather
-    than from random values, which matters because the factorization that
-    follows is non-convex. It is defined for matrices; this extends it to a
-    tensor of any order in two steps.
-
-    Step 1. Unfold the tensor along its largest mode and apply ordinary NNDSVD
-    to the resulting matrix. That fixes the factor for that mode. The second
-    factor of the SVD still carries every remaining mode, folded together.
-
-    Step 2. Unravel those remaining modes one at a time, in decreasing order of
-    size. For each component separately, reshape its column of the current
-    second factor into a matrix over the next mode against the rest, and take a
-    rank-1 SVD: the left vector becomes that mode's column for this component,
-    the right vector carries the modes still to be unravelled. The last mode
-    needs no SVD and is read off directly.
-
-    The starting point is built from the data rather than drawn at random, and
-    is fully deterministic: the iterative SVD underneath takes a fixed seed of
-    its own (`_SVD_SEED`) rather than the estimator's `random_state`, so the
-    initialization does not move when a caller changes seeds.
-
-    Returns
-    -------
-        arrays (list[NDArray]): Basis vectors in each dimension of the tensor,
-        returned in the caller's dimension order rather than in `dim_order`.
-
-    References
-    ----------
-    C. Boutsidis, E. Gallopoulos: SVD based initialization: A head start for
-    nonnegative matrix factorization. Pattern Recognition, 2008.
-    """
-    n_dims = X.ndim
-    dim_restore = np.zeros(n_dims).astype(int)
-    dim_restore[dim_order] = range(n_dims)
-    Z_shape = [X.shape[dim] for dim in dim_order]
-    Z = X.copy()
-    Z = np.transpose(Z, axes=dim_order)
-    B = [np.zeros((Z_shape[dim], n_components)) for dim in range(len(Z_shape))]
- 
-    # Step 1
-    # Truncated SVD of Z
-    U, S, V = _svd(Z.reshape(Z_shape[0], -1), n_components, use_randomized_svd)
-    if n_components == 1:
-        U = U[:, np.newaxis]
-        V = V[:, np.newaxis]
-
-    # nndsvd on U
-    U_pos, V_pos = np.maximum(U, 0), np.maximum(V, 0)
-    U_neg, V_neg = U_pos - U, V_pos - V
-
-    for j in range(n_components):
-        norm_u_pos, norm_v_pos = norm(U_pos[:, j]), norm(V_pos[:, j])
-        norm_u_neg, norm_v_neg = norm(U_neg[:, j]), norm(V_neg[:, j])
-        term1, term2 = norm_u_pos * norm_v_pos, norm_u_neg * norm_v_neg
-        if term1 > term2:
-            sigma = np.sqrt(term1 * S[j])
-            U[:, j] = (U_pos[:, j] / norm_u_pos) * sigma
-            V[:, j] = (V_pos[:, j] / norm_v_pos) * sigma
-        else:
-            sigma = np.sqrt(term2 * S[j])
-            U[:, j] = (U_neg[:, j] / norm_u_neg) * sigma
-            V[:, j] = (V_neg[:, j] / norm_v_neg) * sigma
-
-        B[0] = np.ascontiguousarray(U)
-        B[0][B[0] < eps] = 0
-
-    # Step 2 on V
-    for dim in range(1, len(Z_shape) - 1):
-        shape_product = np.prod(Z_shape[dim + 1:])
-        svd_results = [_svd(V[:, j].reshape(Z_shape[dim], shape_product), 1, use_randomized_svd) 
-                       for j in range(n_components)]
-        B_slices, S_values, V_slices = zip(*svd_results)
-        Sigma = np.sqrt(np.column_stack(S_values))
-        B[dim] = np.ascontiguousarray(
-            np.maximum(np.column_stack(B_slices), 0) * Sigma
-        )
-        B[dim][B[dim] < eps] = 0
-        V = np.column_stack(V_slices) * Sigma
-
-    B[len(Z_shape) - 1] = np.ascontiguousarray(np.maximum(V, 0))
-    return [B[dim] for dim in dim_restore]
-
-def _initialize_ntf(
-    X: NDArray,
-    n_components: int,
-    dim_order: Union[list[int], None],
-    init: str,
-    use_randomized_svd: bool,
-    random_state: Union[int, None]=None,
-) -> list[NDArray]:
-    """Algorithms for NMF initialization.
-
-    Computes an initial guess for the non-negative
-    rank k matrix approximation for X: X = WH.
-
-    Parameters
-    ----------
-    X : array-like of shape (n_samples, n_features)
-        The data matrix to be decomposed.
-
-    n_components : int
-        The number of components desired in the approximation.
-
-    init :  {'random', 'nndsvd', 'custom'}, default='nndsvd'
-        Method used to initialize the procedure.
-        Valid options:
-
-        - 'random': non-negative random matrices, scaled with:
-            sqrt(X.mean() / n_components).
-
-        - 'nndsvd': Nonnegative Double Singular Value Decomposition (NNDSVD)
-            initialization (better for sparseness)
-
-        - 'custom': use custom list of arrays B.
-    
-    dim_order : int or None, default=None
-        The order of dimensions to be used in _nndsvd
-        By default, dimensions are sorted by decreasing shape.
-
-    random_state : int, RandomState instance or None, default=None
-        Used when ``init`` == 'nndsvdar' or 'random'. Pass an int for
-        reproducible results across multiple function calls.
-        See :term:`Glossary <random_state>`.
-
-    Returns
-    -------
-    B : List of NDarrays initializing the factorization.
-
-    References
-    ----------
-    C. Boutsidis, E. Gallopoulos: SVD based initialization: A head start for
-    nonnegative matrix factorization - Pattern Recognition, 2008
-    http://tinyurl.com/nndsvd
-
-    The generalization to tensors is described in _nndsvd.
-    """
-    if np.isnan(X).any():
-        # The SVD-based initializations cannot see missing values, so they
-        # start from the observed mean. Only the starting point is filled:
-        # the solver itself optimizes over the observed entries alone.
-        X = np.where(np.isnan(X), np.nanmean(X), X)
-
-    
-    n_dims = X.ndim
-    check_non_negative(X, "NMF initialization")
-
-    if dim_order is None:
-        # order dimensions by decreasing shape
-        dim_order = np.argsort(X.shape)[::-1]
-    else:
-        if len(dim_order) != n_dims or sorted(dim_order) != list(range(n_dims)):
-            raise ValueError(
-                f"dim_order: {dim_order} misdefined."
-            )
-    Z_shape = [X.shape[dim] for dim in dim_order]
-    
-    n_samples, n_features = Z_shape[0], reduce(lambda x, y: x*y, Z_shape[1:])
-
-    if (
-        init is not None
-        and init != "random"
-        and init != "custom"
-        and n_components > min(n_samples, n_features)
-    ):
-        raise ValueError(
-            "init = '{}' can only be used when "
-            "n_components <= min(n_samples, n_features)".format(init)
-        )
-
-    if init is None:
-        if n_components <= min(n_samples, n_features):
-            init = "nndsvd"
-        else:
-            init = "random"
-
-    if init == "random":
-        rng = check_random_state(random_state)
-        avg = (np.nanmean(X) / n_components) ** (1 / X.ndim)
-        B = []
-        for dim in range(n_dims):
-            B.append(
-            avg * rng.standard_normal(size=(X.shape[dim], n_components)).astype(
-                X.dtype, copy=False
-            )) 
-        return [np.abs(B[dim], out=B[dim]) for dim in range(X.ndim)]
-    else:
-        if init == "custom":
-            raise ValueError(
-                "When init=='custom', B list must be provided. Set "
-                "init='nndsvd' or 'random' to initialize B."
-            )
-        return _nndsvd(X, n_components, use_randomized_svd, dim_order)
-
-def _generate_tensor(
-        B: list[NDArray]
-    ) -> NDArray:
-    """Calculate the sum of outer products over all components.
-
-    Parameters
-    ----------
-        B (list[NDArray]): Basis vectors in each dimension of the tensor.
-
-    Returns
-    -------
-        NDArray: The result of the sum(outer_product by component). Same dimension as X
-    """
-    X_shape = [B[dim].shape[0] for dim in range(len(B))]
-    result = reduce(khatri_rao, B)
-    return np.sum(result, axis=1).reshape(X_shape)
-
-def _my_update_coordinate_descent(X, W, XHt, HHt, l1_reg, l2_reg, shuffle, random_state):
-    """Helper function for _fit_coordinate_descent.
-
-    Update W to minimize the objective function, iterating once over all
-    coordinates. By symmetry, to update H, one can call
-    _update_coordinate_descent(X.T, Ht, W, ...).
-    
-    Customized for enAInem: arguments XHt and HHt are calculated in _fit_coordinate_descent.
-    """
-    n_components = XHt.shape[1]
-
-    # HHt = np.dot(Ht.T, Ht)
-    # XHt = safe_sparse_dot(X, Ht)
-
-    # L2 regularization corresponds to increase of the diagonal of HHt
-    if l2_reg != 0.0:
-        # adds l2_reg only on the diagonal
-        HHt.flat[:: n_components + 1] += l2_reg
-    # L1 regularization corresponds to decrease of each element of XHt
-    if l1_reg != 0.0:
-        XHt -= l1_reg
-
-    if shuffle:
-        permutation = random_state.permutation(n_components)
-    else:
-        permutation = np.arange(n_components)
-    # The following seems to be required on 64-bit Windows w/ Python 3.5.
-    permutation = np.asarray(permutation, dtype=np.intp)
-    return _update_cdnmf_fast(W, HHt, XHt, permutation)
-
-def _ensure_minimum(matrix, epsilon):
-    matrix[matrix < epsilon] = epsilon
-    return matrix
 
 def _fit_coordinate_descent(
     X: NDArray,
@@ -446,79 +121,28 @@ def _fit_coordinate_descent(
 ) -> Tuple[list[NDArray], int, float]:
     """Compute Non-negative Tensor Factorization with fast HALS.
 
-    The objective is minimized by alternating over the modes of B, each mode by
-    a cyclic coordinate descent over its components. This calls a slight
-    modification of _update_coordinate_descent from scikit-learn's _nmf, and
-    keeps that module's notation where possible.
+    Alternates over the modes of B, each mode by a cyclic coordinate descent
+    over its components, calling a slight modification of
+    ``_update_coordinate_descent`` from scikit-learn's ``_nmf``.
 
-    The algebra
-    -----------
-    Write the rank-k model of an n-way tensor X as the factor matrices
-    B_0 ... B_{n-1}, with B_d of shape (X.shape[d], k). Unfolding X along mode
-    d turns the model into an ordinary matrix factorization
+    Unfolding along mode d gives ``X_(d) ~ B_d @ H_d.T`` with
+    ``H_d = KR_{i != d} B_i``, which is what lets a matrix method run on a
+    tensor. Three things make it fast: the Gram matrix is obtained from
+    ``HAD_{i != d} (B_i.T @ B_i)`` without ever forming the Khatri-Rao
+    product; those Grams are carried in ``HHt_buffer`` rather than recomputed;
+    and each component is solved exactly in closed form, with
+    ``b <- max(b, 0)`` exact rather than heuristic. No step size, no line
+    search. Convergence is monitored on the projected gradient, which is what
+    ``violation`` accumulates. Derivation:
+    experiments/robust_polish/METHODS.md, section 1.
 
-        X_(d)  ~  B_d @ H_d.T,        H_d = KR_{i != d} B_i
-
-    where KR is the Khatri-Rao (column-wise Kronecker) product, so H_d has
-    prod(X.shape[i], i != d) rows and k columns. That single rewriting is what
-    lets a matrix method run on a tensor: every mode is a matrix problem in
-    which only the Khatri-Rao factor changes.
-
-    Three facts make it fast.
-
-    (1) The Gram matrix never needs the Khatri-Rao product. For Khatri-Rao,
-
-        (KR_{i != d} B_i).T @ (KR_{i != d} B_i)  =  HAD_{i != d} (B_i.T @ B_i)
-
-    with HAD the elementwise (Hadamard) product. The left side would cost
-    O(prod(other dims) * k^2); the right side is a handful of k x k matrices
-    multiplied entry by entry, O(n * k^2), independent of the size of the data.
-    This is the main saving, and it is why fast HALS is "fast".
-
-    (2) Those Gram matrices are carried in a running buffer rather than
-    recomputed. `HHt_buffer` holds HAD over *all* modes. The one needed for
-    mode d is obtained by dividing the current mode back out,
-
-        HHt  =  HHt_buffer / (B_d.T @ B_d)          (elementwise)
-
-    and after B_d is updated the buffer is restored by multiplying the new
-    Gram back in. Note that the two expressions `B[dim].T @ B[dim]` below are
-    written identically but are NOT the same matrix: the solver updates
-    B[dim] in place between them, so the second sees the updated factor. That
-    is deliberate and load-bearing. The buffer must equal the product over
-    all modes for the CURRENT factors, because the next mode divides out only
-    its own Gram and takes every other entry as current; multiplying the old
-    Gram back would be worse than stale: since HHt = buffer / old_gram,
-    multiplying old_gram back returns the buffer unchanged, so it would stay
-    frozen at its initial value for the whole fit. The numerator XHt would go
-    on tracking the current factors while the denominator did not, the step
-    would stop being a descent step, and the fit diverges -- measured as NaN
-    within five iterations on a 60 x 24 x 12 array at rank 4.
-
-    Each mode therefore costs one k x k division and one k x k
-    multiplication instead of a fresh product over n - 1 matrices.
-    `_ensure_minimum` floors the divisor, so a component that collapses to zero
-    cannot produce a division by zero.
-
-    (3) Each component is solved exactly, in closed form. Holding every other
-    component fixed, the problem for column r of mode d is a non-negative least
-    squares in one vector, whose unconstrained minimizer is the residual
-    projected on that component and rescaled:
-
-        b  =  B_d[:,r] + (XHt[:,r] - (B_d @ HHt)[:,r]) / HHt[r,r]
-
-    which follows from writing the residual as
-    X_(d) - sum_{s != r} B_d[:,s] H_d[:,s].T and setting the derivative to
-    zero; the term (B_d @ HHt)[:,r] already contains B_d[:,r] * HHt[r,r],
-    which is why that quantity reappears as the leading B_d[:,r]. Projecting
-    onto the non-negative orthant, b <- max(b, 0), is exact rather than a
-    heuristic, because the constraint is separable across the entries of b.
-    No step size and no line search appear anywhere.
-
-    So one sweep is: form XHt once per mode, which is the only operation whose
-    cost scales with the size of the data, then k closed-form updates of cost
-    O(n_d * k) each. Convergence is monitored on the projected gradient rather
-    than on the loss, which is what `violation` accumulates.
+    One trap. The two expressions ``B[dim].T @ B[dim]`` below are written
+    identically but are NOT the same matrix: the solver updates ``B[dim]`` in
+    place between them, so the second sees the updated factor. The buffer must
+    hold the product over all modes for the CURRENT factors. Multiplying the
+    old Gram back would leave it frozen at its initial value while the
+    numerator tracked the current factors, and the fit diverges -- NaN within
+    five iterations on a 60 x 24 x 12 array at rank 4.
 
     Parameters
     ----------
@@ -677,7 +301,7 @@ def _fit_coordinate_descent(
     relative_error = norm(E) / max(norm(X), EPSILON)
     return (B, n_iter, scaled_violation, relative_error)
 
-def _is_integrate_views(
+def _ism_integrate_views(
     cls,
     concat: object,
     embed: object,
@@ -685,11 +309,12 @@ def _is_integrate_views(
     views: list["View"],
     update: bool,
 ) -> Tuple[NDArray]:
-    """Core integration function called by _fit_integrate_sources.
+    """Run one integration round: embed the views, fit the embedding tensor,
+    and map the result back onto the concatenated view-mapping.
 
     Parameters
     ----------
-    concat: object (X_nan_to_0, X_weight and H used)
+    concat: object (H used)
         concat.H: NDArray
             Concatenated view-mappings
 
@@ -804,24 +429,34 @@ def _is_integrate_views(
     if concat.H_mask is not None:
         concat.H *= concat.H_mask
 
-    HHIi = _is_make_H_sparse(concat, embed, views, sparsity_coeff)
+    HHIi = _ism_make_H_sparse(concat, embed, views, sparsity_coeff)
 
     # Dot product does not allow for in-place operation, send back updated H
     return (HHIi, B, embed)
 
-def _is_make_H_sparse(
+def _ism_make_H_sparse(
         concat: object,
         embed: object, 
         views: list["View"],
         sparsity_coeff: float,
     ) -> Tuple[NDArray, NDArray]:
-    """Calculate HHIi of each H column and generate sparse loadings.
+    """Sparsify the concatenated view-mapping, in place.
+
+    ``concat.H`` is MODIFIED: each column is thresholded so that only its
+    leading entries survive. The function returns the per-column effective
+    count that sets each threshold; it does not return the new H.
+
+    The cut for a column is placed at its k-th largest entry, where k is the
+    column's inverse Herfindahl-Hirschman index -- an effective number of
+    contributing features, near 1 when one feature dominates and near the
+    column length when they contribute equally -- and that value is then
+    scaled by ``sparsity_coeff``.
 
     Parameters
     ----------
     concat: object, uses concat.H only
         View mapping, concatenated.
-    
+
     embed: object (Q used)
         embed.Q: NDArray
             View loadings in embedding space.
@@ -830,15 +465,14 @@ def _is_make_H_sparse(
         One View per view, carrying its slices of the concatenated arrays.
 
     sparsity_coeff: float=0.8
-        Enhance embed.H sparsity by a multiplicative factor applied to the inverse HHI.
+        Scales the threshold value, not the count. Below 1 it lowers the bar
+        and keeps MORE than the effective count; above 1 it keeps fewer.
 
     Returns
     -------
     HHIi: NDArray
-        Number of non-negligable values in concatenated features by component.
-
-    Note: H is modified in place to provide a sparse H.
-
+        Per-component effective number of contributing features, the inverse
+        HHI of each column of ``concat.H``.
     """
     n_embed = concat.H.shape[1]
     HHIi = np.ones(n_embed, dtype=np.uint64)
@@ -855,17 +489,13 @@ def _is_make_H_sparse(
         H_threshold[j] = (
             np.sort(concat.H[:, j], axis=0)[::-1][int(HHIi[j] - 1)] * sparsity_coeff
         )
-        concat.H[concat.H < H_threshold[None, :]] = 0
+
+    concat.H[concat.H < H_threshold[None, :]] = 0
     return HHIi
 
-def _nan_to_0(A: NDArray) -> NDArray:
-    """A copy of `A` with missing entries replaced by zero."""
-    out = A.copy()
-    out[np.isnan(out)] = 0
-    return out
 
 
-def _is_view_indexes(view_widths):
+def _ism_view_indexes(view_widths):
     indexes = []
     start_index = 0
 
@@ -876,21 +506,24 @@ def _is_view_indexes(view_widths):
     
     return indexes
 
-def _is_setup(
+def _ism_setup(
         X: list[NDArray], 
         H_mask: Union[list[NDArray], None],
         n_components: int,
     ) -> Tuple[Union[list[NDArray], int, list[(int,int)]]]:
-    """Setup of arrays that will be used by _fit_integrate_sources.
+    """Build the concatenated arrays and the per-view objects ISM fits on.
+
+    Returns the four in this order: ``concat``, ``embed``, ``views``,
+    ``n_views``.
 
     Parameters
     ----------
-    X: list(NDArray)
+    X: list[NDArray]
         List of views.
 
-    H_mask: list(NDArray) | None=None
+    H_mask: list[NDArray] | None=None
         View-mapping mask (to enforce zero attributes).
-  
+
     Returns
     -------
     concat: object
@@ -899,13 +532,21 @@ def _is_setup(
 
         concat.H_mask: NDArray
             Concatenated view-masks (initialization).
-        
+
         concat.H: NDArray
             Concatenated view-mappings (initialization).
 
     embed: object
-        Structure containing embedding components H, Q, and embedding tensor X
-        (all initialized at None value).
+        embed.H: NDArray
+            NTF loadings in latent space.
+
+        embed.Q: NDArray
+            View loadings in embedding space.
+
+        embed.X: NDArray
+            The embedded views.
+
+        All three are None at this point; the integration fills them.
 
     views: list[View]
         One View per view, carrying its slices of the concatenated arrays.
@@ -920,17 +561,9 @@ def _is_setup(
     for V in X[1:]:
         concat.X = np.ascontiguousarray(np.hstack((concat.X, V)))
 
-    view_ind = _is_view_indexes([X[view].shape[1] for view in range(len(X))])
+    view_ind = _ism_view_indexes([X[view].shape[1] for view in range(len(X))])
     n_views = len(X)
 
-    # Create X_concat_w with ones and zeros if not_missing/missing entry
-    concat.X_weight = np.where(np.isnan(concat.X), 0, 1)
-
-    # Create concat.X_nan_to_0 replacing missing values in concat.X by 0s
-    # (to be used with multiplicative rules)
-    concat.X_nan_to_0 = concat.X.copy()
-    concat.X_nan_to_0[np.isnan(concat.X_nan_to_0)] = 0
-    
     if H_mask is not None:
         concat.H_mask = np.ones((concat.X.shape[1], n_components))
         for view in range(n_views):
@@ -1039,7 +672,7 @@ def _fit_integrate_sources(
         B = None
         update = True
     
-    concat, embed, views, n_views = _is_setup(X, H_mask, n_components)
+    concat, embed, views, n_views = _ism_setup(X, H_mask, n_components)
 
     # Enforce 'nndsvd' init when calling fit_transform in the context of ism.
     # The single exception is the preliminary NMF below; see the comment there.
@@ -1054,32 +687,16 @@ def _fit_integrate_sources(
     # fit in ISM that sees the views as a matrix, which is where outliers live,
     # and its mask is not carried forward, so it would act as an
     # outlier-resistant initialization rather than as data exclusion. It was
-    # tried twice on 24 Dec 2026 and does not work. With the scale taken over
-    # every entry it destroyed the fit outright: relative error 138 to 653
-    # across seeds on PMC against 0.743792 unpolished. With the scale taken
-    # over nonzero entries, which cut over-trimming there from 36% to 4.9%, it
-    # improved to 0.79, 7.6 and 61.5 across seeds -- better by two orders of
-    # magnitude, still unstable and still never better than not polishing.
-    #
-    # The instability was the refit's cold random start, colliding with the
-    # rule below that the preliminary NMF is the single place randomness
-    # enters ISM. Starting the refit from nndsvd of the masked data removes it
-    # entirely: 0.794656 on every seed. That start is now the default, so this
-    # particular objection no longer holds.
-    #
-    # What remains is that it buys nothing here. Scored on the entries the
-    # detector keeps, the two fits are a tie -- 0.806144 polished against
-    # 0.806482 not -- while the headline figure moves from 0.743792 to
-    # 0.794656, because a robust fit is then being scored on 2406 entries it
-    # was told to ignore. PMC has no outlier problem for it to solve, so all
-    # the flag does is shift the published number. Left off, and worth
-    # revisiting only on multi-view data that is known to be contaminated.
+    # Polishing the preliminary NMF was tried and does not pay: scored on the
+    # entries the detector keeps it ties the unpolished fit, while moving the
+    # published figure because a robust fit is then scored on entries it was
+    # told to ignore. See experiments/robust_polish/DECISIONS.md.
     original_robust = cls.robust
     if cls.robust:
         warnings.warn(
             "robust=True is not applied to ISM: outlier resistance is"
             " implemented for a single matrix, and polishing ISM's preliminary"
-            " NMF is known to break the fit. This fit is not"
+            " NMF was measured to gain nothing. This fit is not"
             " outlier-resistant.",
             UserWarning,
             stacklevel=2,
@@ -1129,11 +746,11 @@ def _fit_integrate_sources(
         if concat.H_mask is not None:
             concat.H *= concat.H_mask
         
-        _ = _is_make_H_sparse(concat, embed, views, sparsity_coeff)
+        _ = _ism_make_H_sparse(concat, embed, views, sparsity_coeff)
         
         # Embed using scores B found in preliminary NMF
         # Initialize components using NMF/NTF
-        HHIi, B, embed = _is_integrate_views(
+        HHIi, B, embed = _ism_integrate_views(
             cls,
             concat,
             embed,
@@ -1170,10 +787,10 @@ def _fit_integrate_sources(
         if concat.H_mask is not None:
             concat.H *= concat.H_mask
 
-        _ = _is_make_H_sparse(concat, embed, views, sparsity_coeff)
+        _ = _ism_make_H_sparse(concat, embed, views, sparsity_coeff)
 
         # Embed using the supplied scores B
-        HHIi, B, embed = _is_integrate_views(
+        HHIi, B, embed = _ism_integrate_views(
             cls,
             concat,
             embed,
@@ -1201,7 +818,7 @@ def _fit_integrate_sources(
             # During first iteration, embed.H is set to identity(n_components)
             # It will be later updated if update_embed is set to True
             embed.H = np.identity(n_components)
-            HHIi, B, embed = _is_integrate_views(
+            HHIi, B, embed = _ism_integrate_views(
                 cls,
                 concat,
                 embed,
@@ -1210,7 +827,7 @@ def _fit_integrate_sources(
                 update,
             )
         else:
-            HHIi, B, embed = _is_integrate_views(
+            HHIi, B, embed = _ism_integrate_views(
                 cls,
                 concat,
                 embed,
@@ -1244,15 +861,18 @@ def _fit_integrate_sources(
 class View:
     """One view of a multi-view dataset, and where it sits in `concat`.
 
-    Replaces the (start, stop) index tuples the integration used to carry
-    around. Those describe a block of columns in a two-dimensional
-    concatenation and cannot describe a view that is itself a tensor, which
-    is what stands between the present code and integrating tensors that
-    share all but one mode.
+    Holds `X`, `X0` and `mask`, but deliberately not `H` -- see the last
+    paragraph.
 
-    Notation follows `enainem._weighted`, which carries the derivation: `M`
-    is the 0/1 indicator of the observed entries and `X0` is the data with
-    missing entries set to zero. The two modules restrict the fit to the
+    A view is held as an object rather than as (start, stop) indices into the
+    concatenation. Indices describe a block of columns in a two-dimensional
+    concatenation and cannot describe a view that is itself a tensor, which is
+    what stands between the present code and integrating tensors that share
+    all but one mode.
+
+    Notation follows `enainem._weighted`: `M` is the 0/1 indicator of the
+    observed entries and `X0` is the data with missing entries set to zero.
+    The derivation is in experiments/robust_polish/METHODS.md, section 1. The two modules restrict the fit to the
     observed entries by different routes -- multiplicative updates here,
     fast-HALS there -- and mean the same thing by the same symbols.
 
@@ -1298,9 +918,6 @@ class Concat:
     sorts each of its columns across every view at once, which is what makes
     it shared rather than a per-view quantity. `H_mask` applies to `H`.
 
-    The per-view arrays that used to live here -- the data with missing
-    entries zeroed, and the observation weights -- were full-size copies
-    that nothing read whole; they moved to `View`.
     """
 
     X: NDArray = None
@@ -1314,7 +931,12 @@ class Embed:
     Q: NDArray = None
 
 class EnAInem(BaseEstimator):
-    """Bundle of NTF and ISM, inherits from sklearn _BaseNMF methods
+    """Non-negative tensor factorization, and multi-view integration by ISM.
+
+    Fits a non-negative factorization of a single array of any order (NTF),
+    or of several views sharing their first mode, which it integrates into
+    one set of metascores by the Integrated Sources Model (ISM). The API
+    follows scikit-learn's, inheriting from ``_BaseNMF``.
 
     Parameters
     ----------
@@ -1335,6 +957,11 @@ class EnAInem(BaseEstimator):
 
         'custom' takes the starting point from the supplied ``B``.
 
+        None of the three has any effect under ``robust=True``, which starts
+        its detector from a random point and its refit from an SVD of the
+        masked data. A robust fit is therefore reproducible only if
+        ``random_state`` is pinned; left at None it differs from run to run.
+
     use_randomized_svd: bool, default=False
         use scikit-learn randomized svd. If False, numpy.linalg.svds is used.
 
@@ -1345,9 +972,15 @@ class EnAInem(BaseEstimator):
         Maximum number of iterations before timing out.
 
     random_state: int, RandomState instance or None, default=0
-        Used when ``init`` == 'random'. Has no effect otherwise: with the
-        default initialization the fit is deterministic. Pass an int for
-        reproducible results across multiple function calls.
+        Used when ``init`` == 'random', and always when ``robust=True``, whose
+        detector starts from a random point whatever ``init`` says. With
+        ``init='nndsvd'`` and ``robust=False`` the fit is deterministic and
+        this has no effect.
+
+        **A robust fit is reproducible only if this is pinned to a fixed
+        value.** Left at None it varies from run to run, and so do the mask
+        and the factors. The default of 0 is already fixed; pass an int of
+        your own to vary it deliberately, as for a multi-start search.
 
     verbose: int,  default=0
         The verbosity level.
@@ -1387,8 +1020,28 @@ class EnAInem(BaseEstimator):
         Fit without the outliers. The data is first fitted against a polished
         target to find them, their entries are masked out, and the factors come
         from a refit through that mask. ``outliers_`` then holds which entries
-        were rejected. Matrices only; raises on a tensor. Costs about 20% in
-        accuracy when there are no outliers, so it is not a free default.
+        were rejected. Matrices only; raises on a tensor.
+
+        Not a free default: on data with no outliers it still trims, costing
+        about 20% in accuracy at low rank and considerably more at high rank.
+        ``init`` has no effect when this is set; see its entry above.
+
+    target_polish_tau : float, default=1e-2
+        Weight below which an entry is treated as an outlier, used only when
+        ``robust=True``. About one order of magnitude of usable room: lower
+        and corruption that fills whole rows or columns is missed, higher and
+        honest entries are condemned. Raise it towards 5e-2 if a *sparse*
+        matrix is heavily contaminated line-wise, which the default can miss;
+        expect more honest entries to be discarded in exchange.
+
+    n_restarts : int, default=1
+        Refits to run when ``robust=True``, keeping the one that fits the kept
+        entries best. The refit is a non-convex problem and can land in a poor
+        local optimum even when detection is perfect: over 40 replicates the
+        worst case came out 14 times worse than the median, and more iteration
+        does not escape it. Five restarts remove that, at about 2.4x the cost
+        of the whole call on a problem the size of the PMC study. Left at 1,
+        nothing changes.
 
     Attributes
     ----------
@@ -1438,6 +1091,8 @@ class EnAInem(BaseEstimator):
         "update_embed": ["boolean"],
         "H_mask": [list, None],
         "robust": ["boolean"],
+        "target_polish_tau": [Interval(Real, 0, 1, closed="neither")],
+        "n_restarts": [Interval(Integral, 1, None, closed="left")],
     }
 
     def __init__(
@@ -1460,6 +1115,8 @@ class EnAInem(BaseEstimator):
         update_embed=True,
         H_mask=None,
         robust=False,
+        target_polish_tau=1e-2,
+        n_restarts=1,
     ):
         self.n_components = n_components
         self.init = init
@@ -1478,6 +1135,8 @@ class EnAInem(BaseEstimator):
         self.update_embed = update_embed
         self.H_mask = H_mask
         self.robust = robust
+        self.target_polish_tau = target_polish_tau
+        self.n_restarts = n_restarts
 
         self._validate_params()
     
@@ -1532,41 +1191,42 @@ class EnAInem(BaseEstimator):
 
         Parameters
         ----------
-            NTF:
-                X : NDArray
-                    Constant tensor.
+        NTF:
+            X : NDArray
+                Constant tensor.
 
-                B : list[NDArray] or None, default=None.
-                    Initial guess for the solution.
-                    'B' notation denotes 'base' vectors on each dimension.
-                    
-                update: list[bool] or none, default=None
-                    Update B with respect to each dimension of the tensor.
+            B : list[NDArray] or None, default=None
+                Initial guess for the solution: one factor matrix per mode,
+                each of shape (dim, n_components).
 
-                alpha: List of constant that multiplie the regularization terms
-                    in each dimension, or None, default=None.
-                    Set the nth element to zero to have no regularization
-                    on the nth dimension.
+            update: list[bool] or None, default=None
+                Update B with respect to each dimension of the tensor.
 
-                l1_ratio: The regularization mixing parameter, with 0 <= l1_ratio <= 1, default=1.
-                    l1_ratio = 0: the penalty is an element wise L2 penalty (aka Frobenius Norm).
-                    l1_ratio = 1: it is an element wise L1 penalty.
-                    0 < l1_ratio < 1: the penalty is a combination of L1 and L2.
+            alpha: list[float] or None, default=None
+                Constants multiplying the regularization terms, one per mode.
+                Set the nth element to zero for no regularization on the nth
+                mode.
 
-                Note: Most notations are borrowed from scikit-learn nmf module.
+            l1_ratio: float, default=1
+                Regularization mixing parameter, 0 <= l1_ratio <= 1. At 0 the
+                penalty is element-wise L2 (Frobenius); at 1 it is
+                element-wise L1; between, a combination.
 
-            ISM:
-                X: list[NDArray]
-                    list of 2D views.
+            Note: Most notations are borrowed from scikit-learn nmf module.
 
-                B: NDArray or None, default=None.
-                    Initialize metascores.
+        ISM:
+            X: list[NDArray]
+                list of 2D views.
 
-                update: boolean or None, default=None
-                    Update the initialized metascores.
+            B: NDArray or None, default=None
+                Initialize metascores.
 
-    Returns
-    -------
+            update: boolean or None, default=None
+                Update the initialized metascores.
+
+
+        Returns
+        -------
         A dictionary. The same values are also left on the estimator under
         a trailing underscore, as scikit-learn does: ``model.metascores_``,
         ``model.loadings_``, ``model.factors_``, ``model.hhii_``,
@@ -1639,11 +1299,15 @@ class EnAInem(BaseEstimator):
             if verbose >= 1:
                 print("Applying fast hals...")
             if B is None:
+                # robust=True discards this start for every updatable mode, so
+                # computing an SVD here would be pure waste; the cheap random
+                # start carries the shapes the solver reads off it.
+                init = "random" if self.robust and X.ndim == 2 else self.init
                 B = _initialize_ntf(
                     X,
                     self.n_components,
                     self.dim_order,
-                    self.init,
+                    init,
                     self.use_randomized_svd,
                     random_state=self.random_state
                 )
@@ -1657,6 +1321,20 @@ class EnAInem(BaseEstimator):
                         " experiments/robust_polish/METHODS.md."
                     )
                 solver = _polished_with_mask
+                if self.init == "custom":
+                    warnings.warn(
+                        "robust=True ignores init: the detector starts from a"
+                        " random point and the refit from an SVD of the masked"
+                        " data, so the B supplied with init='custom' is"
+                        " discarded for every updatable mode.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+            extra = (
+                {"target_polish_tau": self.target_polish_tau,
+                 "n_restarts": self.n_restarts}
+                if self.robust else {}
+            )
             B, n_iter, violation, relative_error = solver(
                 X,
                 B, 
@@ -1667,6 +1345,7 @@ class EnAInem(BaseEstimator):
                 self.max_iter,
                 self.random_state,
                 verbose,
+                **extra,
             )
             if self.robust:
                 # True where the entry was used; False where rejected or missing.

@@ -2,103 +2,120 @@
 
 ## 2.2.1 (2026-12-24)
 
-Measured against the PMC study the day after 2.2.0, which changed what the
-feature can honestly claim.
+Measured against the PMC study the day after 2.2.0. Rationale and figures for
+all of this: `experiments/robust_polish/DECISIONS.md`.
 
 ### Fixed
 
-- `robust=True` no longer raises on ISM. It reached the matrices-only guard,
-  because ISM embeds the views in a tensor, and the message told a user who had
-  passed two matrices that their input was not a matrix. Outlier resistance is
-  now switched off for ISM's internal fits, with a warning saying so, rather
-  than failing.
+- The CIM scale is taken over entries where the data is nonzero, not over
+  every entry. Dense data is unchanged; on sparse data it is the difference
+  between working and not. PMC, no corruption present: 36.3% of nonzero
+  entries discarded against 4.85%.
+- Stage 1 starts from a random point instead of the estimator's `init`, which
+  defaulted to an SVD of the *corrupted* matrix. That start missed outliers in
+  6 replicates of 40 on sparse data and 5 of 40 on dense; a random start
+  missed none. The refit keeps `nndsvd`, where the entries are already masked
+  out: detector random, refit nndsvd.
+- The refit uses its own tolerance, `_REFIT_TOL = 1e-4`, not the caller's.
+  From 1e-6 that costs nothing and saves a third of the iterations; 1e-3 and
+  looser break the restart comparison before degrading any single fit, since
+  under-converged candidates get ranked on noise. Other callers of the
+  weighted solver, ISM and NTF with missing values included, are untouched.
+- The refit starts from `nndsvd` of the masked data rather than at random.
+  Same accuracy everywhere measured; the robust path is now reproducible.
+- Flagged entries enter the initializer as NaN, not zeros, so they are
+  mean-filled rather than asserted to be zero. Start and solver now agree on
+  what is missing.
+- The identifiability floor could restore outliers it had correctly found,
+  because its guard was calibrated against weights near 1e-31 while
+  line-filling corruption lands just under `tau`. Removed; see below.
+- Loadings of a line the mask empties are zeroed. They previously kept an
+  initializer artifact that read like an estimate. Cannot affect any other
+  entry.
+- `robust=True` no longer raises on ISM. It warns and fits without outlier
+  resistance. Polishing ISM's preliminary NMF was tried and does not pay: it
+  ties the unpolished fit on the entries the detector keeps, 0.806144 against
+  0.806482.
 
-  The natural fix -- polishing ISM's preliminary NMF, the one fit there that
-  sees the views as a matrix, whose mask is not carried forward and would
-  therefore act as an outlier-resistant initialization rather than as data
-  exclusion -- was tried three times and is not worth having. With the scale
-  over every entry it destroyed the model (relative error 138 to 653 across
-  seeds). With the scale over nonzero entries it improved to 0.79, 7.6 and
-  61.5, still unstable. With the refit started from `nndsvd` of the masked
-  data it became exactly reproducible, 0.794656 on every seed -- the
-  instability had been the random start all along.
+### Added
 
-  What is left is that it gains nothing. Scored on the entries the detector
-  keeps, the polished and unpolished fits are a tie, 0.806144 against
-  0.806482; the headline figure moves only because a robust fit is then scored
-  on 2406 entries it was told to ignore. PMC has no contamination for the
-  feature to find, so the flag changes the published number and nothing else.
-  Switched off for ISM, with a warning, and the reasoning recorded in
-  `_fit_integrate_sources`.
+- `robust=True` no longer computes an `nndsvd` start it then discards. The
+  detector overrides it for every updatable mode, so the SVD was pure waste:
+  on PMC at rank 10 the call drops from 1.516s to 1.035s, 32%.
+- Documented that a robust fit is reproducible only with `random_state`
+  pinned, the detector being random whatever `init` says. It defaults to 0, so
+  repeated calls already agree.
+- A warning when `init='custom'` is combined with `robust=True`: `init` has
+  no effect under the flag -- the detector starts random and the refit from an
+  SVD of the masked data -- so supplied matrices are discarded. Documented on
+  both parameters and in the README. `nndsvd` and `random` are silent.
+- `target_polish_tau` on `EnAInem`, default 1e-2 as before. Raise it towards
+  5e-2 for a heavily line-contaminated sparse matrix. Not the default because
+  on PMC 5e-2 discards 1,503 more real entries for no detection gain.
+- `n_restarts` on `EnAInem`, default 1, so nothing changes unless asked. The
+  refit is non-convex and can land in a poor local optimum with detection
+  perfect: over 40 replicates the worst came out 14x the median, and 40x the
+  iterations does not escape it. Five restarts take that worst case from
+  0.0795 to 0.0057, at roughly 2.4x the call on a problem the size of PMC.
+  Every restart shares one mask, so selecting on the objective over the kept
+  entries is a valid comparison; across different masks it would not be.
 
-### Fixed (2)
+- `experiments/robust_polish/DECISIONS.md`: every non-obvious choice in
+  `_polish.py` with the measurement behind it.
 
-- The floor that keeps a line identifiable could restore outliers it had
-  correctly identified. Its guard, `_MIN_RESTORE_WEIGHT`, was calibrated
-  against scattered outliers whose weights land near 1e-31; corruption filling
-  a whole line is partly accommodated by the model, so its weights land just
-  under `tau` -- 9.65e-03 against 1e-2 -- above the guard, which let them back
-  in at `2 * rank` per corrupted column. The cutoff is now
-  `max(_MIN_RESTORE_WEIGHT, tau)`, so an entry the threshold condemned is
-  never restored.
+### Changed (internal)
 
-  This raises median sensitivity on sparse column corruption from 75-95% to
-  100%, leaves the twelve cells not involving it unchanged to four decimals,
-  and adds no false positive anywhere.
+- Two leaf modules, `_common.py` and `_init.py`, carved out of `core.py`
+  (1,962 lines to 1,633). `_common` holds the primitives every solver needs --
+  `EPSILON`, `norm`, `_ensure_minimum`, `_generate_tensor`, `_nan_to_0`,
+  `_my_update_coordinate_descent` and the warning classes -- and imports
+  nothing from the package. `_init` holds `_svd`, `_nndsvd`, `_initialize_ntf`
+  and `_SVD_SEED`.
 
-  It does not make that case usable. Read as the worst of ten replicates
-  rather than the median, sparse data with structured outliers still catches
-  0% in four replicates of ten whenever the true rank is low, at any
-  magnitude. The outliers are plainly visible -- their residuals run 1e6 to
-  1e9 times the clean ones -- but they inflate the mean squared residual that
-  serves as the CIM scale, so their weights land at 1.2e-02 to 1.9e-02 against
-  a `tau` of 1e-2 and fall on the wrong side of it. A median-based scale fails
-  the other way, condemning honest data wholesale. **Sparse data with
-  structured outliers is outside what this feature handles**; scattered
-  outliers on sparse data, and both kinds on dense data, are validated.
-  Section 9 of `experiments/robust_polish/METHODS.md` has the measurements.
+  This fixes a real defect rather than rearranging: `core` imports `_polish`
+  and `_weighted`, which needed `core`'s primitives in return, so they
+  imported them from inside their own functions to dodge the cycle -- four
+  places. The dependency graph is now acyclic and every import is at module
+  level.
 
-### Changed
+### Changed (internal)
 
-- The masked refit starts from `nndsvd` of the data with the flagged entries
-  zeroed, not from a random start. The usual objection to `nndsvd` here --
-  that it takes an SVD of a corrupted matrix, so the start is bent by the
-  outliers -- does not apply once they are masked out. Accuracy is unchanged
-  on every case measured, to three decimals on the synthetic figures and entry
-  for entry on the PMC masks; what changes is that the robust path is now
-  reproducible.
-- The CIM scale is taken over the entries where the data is nonzero, not over
-  every entry. On a dense matrix the two are the same set and nothing changes;
-  on a sparse one it is the difference between the feature working and not. A
-  model reproduces a sea of structural zeros almost exactly, so including them
-  collapses `mean(E^2)`, and a threshold calibrated against that then condemns
-  the real values.
+- The ISM helpers are prefixed `_ism_` rather than `_is_`: `_ism_setup`,
+  `_ism_integrate_views`, `_ism_make_H_sparse`, `_ism_view_indexes`. `_is_`
+  collided with the convention that `is_*` names a boolean predicate, so
+  `_is_setup` read as a question when it builds arrays. All private, all
+  references internal to `core.py`. `_check_params_ism` and `_check_params_ntf`
+  keep their suffixes, following scikit-learn's `_check_params`, and
+  `_fit_integrate_sources` keeps its name.
 
-  Measured on the PMC study -- 4893 x 111, 91% zeros, no corruption present --
-  the flag discarded **36.3% of the nonzero entries** before this change and
-  **4.9%** after, which is the same range as the 2.7% on dense clean data. With
-  200 outliers planted at 3x the maximum: 2,462 false positives before, 54
-  after, detection unchanged at 100% in both. On synthetic data at 70% and 91%
-  zeros, over-trimming falls by 3x and 8x. Dense results are unchanged entry
-  for entry.
+### Removed
 
-  Found by inspection rather than by the tests, which had no sparse case at
-  all; the dense synthetic grid behind 2.2.0 gave no warning of any of this.
+- `_MIN_RESTORE_WEIGHT` and the identifiability floor. Once the cutoff was
+  raised to `max(_MIN_RESTORE_WEIGHT, tau)` the restoration became unreachable
+  by construction, since `keep` is `D >= tau`. `_mask_from_weights` is now its
+  own first line.
+- History and derivations from the docstrings of `_polish.py`, `_weighted.py`
+  and `_fit_coordinate_descent`, into `DECISIONS.md` and `METHODS.md`.
+  `_polish.py` is down from 406 lines to 307.
+
+### Known limits
+
+- A *sparse* matrix whose corruption fills whole rows or columns is missed at
+  low rank: 12 replicates in 20 catch nothing at true rank 3, while rank 15 is
+  clean. Such corruption inflates the scale the threshold is measured against.
+  Raising `target_polish_tau` fixes it.
+- On data with no outliers the flag still trims, costing about 20% at rank 3
+  and far more at rank 15 -- median 0.1405 against 0.0085 on dense, 1.08
+  against 0.0063 on sparse. The cause is which entries are removed, not how
+  many: the detector takes the hardest to fit, which at high rank are what the
+  finer components explain.
 
 ### Documentation
 
-- The 2.2.0 figures were measured on dense synthetic matrices. The sparse
-  behavior above is now recorded in the README and in
-  `experiments/robust_polish/METHODS.md`, together with what does *not* fail:
-  on PMC with outliers injected at known positions, 100% were found in every
-  configuration tried -- at 2x, 3x, 6x and 12x the data maximum, placed in
-  zero and in nonzero entries alike. Sensitivity was never the problem.
-
-- Specificity is still worst when there is least to find: with the corrected
-  scale, 200 planted errors cost 54 honest entries, where 7,061 cost none. The
-  scale's generosity is proportional to the contamination, so a light
-  contamination is the awkward case. `tau` remains a constant compared against
-  a fitted scale, which is the open problem.
+- README: corrected the false-positive figure for 200 planted outliers (60,
+  not ~2,500, which was the pre-2.2.1 scale), the claim that polishing ISM's
+  preliminary NMF breaks the model, and the clean-data cost, which was given
+  without reference to rank.
 
 ## 2.2.0 (2026-12-24)
 
