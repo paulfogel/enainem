@@ -15,7 +15,7 @@ from sklearn.utils.extmath import safe_sparse_dot
 from ._common import EPSILON, OptimizationWarning, norm, _ensure_minimum, _nan_to_0
 
 
-def _ism_integrate_views(
+def _integrate_views(
     cls,
     concat: object,
     embed: object,
@@ -143,19 +143,20 @@ def _ism_integrate_views(
     if concat.H_mask is not None:
         concat.H *= concat.H_mask
 
-    HHIi = _ism_make_H_sparse(concat, embed, views, sparsity_coeff)
+    HHIi = _sparsify_mapping(concat, embed, views, sparsity_coeff)
 
     # Dot product does not allow for in-place operation, send back updated H
     return (HHIi, B, embed)
 
 
-def _ism_make_H_sparse(
+def _sparsify_mapping(
         concat: object,
         embed: object, 
         views: list["View"],
         sparsity_coeff: float,
     ) -> Tuple[NDArray, NDArray]:
-    """Sparsify the concatenated view-mapping, in place.
+    """Scale the concatenated view-mapping by the view loadings Q, then
+    sparsify it, in place.
 
     ``concat.H`` is MODIFIED: each column is thresholded so that only its
     leading entries survive. The function returns the per-column effective
@@ -209,7 +210,7 @@ def _ism_make_H_sparse(
     return HHIi
 
 
-def _ism_view_indexes(view_widths):
+def _view_slices(view_widths):
     indexes = []
     start_index = 0
 
@@ -276,7 +277,7 @@ def _ism_setup(
     for V in X[1:]:
         concat.X = np.ascontiguousarray(np.hstack((concat.X, V)))
 
-    view_ind = _ism_view_indexes([X[view].shape[1] for view in range(len(X))])
+    view_ind = _view_slices([X[view].shape[1] for view in range(len(X))])
     n_views = len(X)
 
     if H_mask is not None:
@@ -402,7 +403,7 @@ def _fit_integrate_sources(
     # The obvious place for it is the preliminary NMF below: that is the one
     # fit in ISM that sees the views as a matrix, which is where outliers live,
     # and its mask is not carried forward, so it would act as an
-    # outlier-resistant initialization rather than as data exclusion. It was
+    # outlier-resistant initialization rather than as data exclusion.
     # Polishing the preliminary NMF was tried and does not pay: scored on the
     # entries the detector keeps it ties the unpolished fit, while moving the
     # published figure because a robust fit is then scored on entries it was
@@ -462,11 +463,11 @@ def _fit_integrate_sources(
         if concat.H_mask is not None:
             concat.H *= concat.H_mask
         
-        _ = _ism_make_H_sparse(concat, embed, views, sparsity_coeff)
+        _ = _sparsify_mapping(concat, embed, views, sparsity_coeff)
         
         # Embed using scores B found in preliminary NMF
         # Initialize components using NMF/NTF
-        HHIi, B, embed = _ism_integrate_views(
+        HHIi, B, embed = _integrate_views(
             cls,
             concat,
             embed,
@@ -503,10 +504,10 @@ def _fit_integrate_sources(
         if concat.H_mask is not None:
             concat.H *= concat.H_mask
 
-        _ = _ism_make_H_sparse(concat, embed, views, sparsity_coeff)
+        _ = _sparsify_mapping(concat, embed, views, sparsity_coeff)
 
         # Embed using the supplied scores B
-        HHIi, B, embed = _ism_integrate_views(
+        HHIi, B, embed = _integrate_views(
             cls,
             concat,
             embed,
@@ -534,7 +535,7 @@ def _fit_integrate_sources(
             # During first iteration, embed.H is set to identity(n_components)
             # It will be later updated if update_embed is set to True
             embed.H = np.identity(n_components)
-            HHIi, B, embed = _ism_integrate_views(
+            HHIi, B, embed = _integrate_views(
                 cls,
                 concat,
                 embed,
@@ -543,7 +544,7 @@ def _fit_integrate_sources(
                 update,
             )
         else:
-            HHIi, B, embed = _ism_integrate_views(
+            HHIi, B, embed = _integrate_views(
                 cls,
                 concat,
                 embed,

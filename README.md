@@ -206,16 +206,10 @@ entries for no detection gain.
 
 `robust=True` is not available for ISM, which warns and fits without it, nor
 for tensors, where it raises; neither path has been validated. Outliers can
-still be removed from multi-view data by hand -- polish each view, set the
-flagged entries to `NaN`, and fit ISM with `force_all_finite=False` -- but
-that is a different analysis rather than a robustness check: on the PMC study
-it leaves eight of ten components recognizable, substantially alters one that
-the published bootstrap reproduced in 97% of replicates, and removes one
-altogether. See `experiments/robust_polish/DECISIONS.md`. Polishing ISM's
-preliminary NMF was tried and does not pay: scored on the entries the detector
-keeps it ties the unpolished fit, 0.806144 against 0.806482, while moving the
-published figure because a robust fit is then scored on entries it was told to
-ignore.
+still be removed from multi-view data by hand -- polish the concatenated
+views, set the flagged entries to `NaN`, and fit ISM with
+`force_all_finite=False` -- but that is a different analysis rather than a
+robustness check on an existing one: the components that come out can change.
 
 The figures come from `tests/test_polish.py`, which pins every seed and asserts them to three decimals, so they cannot drift without a test failing. `experiments/robust_polish/` holds the measurements behind the design, including the alternatives that were tried and rejected, and `METHODS.md` there derives why a binary weight keeps fast-HALS where a continuous one does not.
 

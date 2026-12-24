@@ -347,14 +347,10 @@ generosity is proportional to the contamination, so the method over-trims
 exactly when contamination is light. (Before the fix the same figures were
 2,502 and none.)
 
-**ISM cannot use it.** ISM embeds the views in a tensor, so the internal fits
-meet the matrices-only guard. The natural remedy -- polishing the preliminary
-NMF, the one fit in ISM that sees a matrix, whose mask is not carried forward
-and would act as an initialization rather than as data exclusion -- destroys
-the model: relative error 138 to 653 across seeds against 0.743792 unpolished.
-The preliminary factors look sound (no null components, 1-norms in the same
-range as the unpolished fit), so the failure is downstream in the straightening
-loop. Not understood.
+**ISM cannot use it directly.** ISM embeds the views in a tensor, so the
+internal fits meet the matrices-only guard. Outliers can still be removed
+before ISM is fitted, by masking the entries a robust fit of the concatenated
+views rejects; that work is ongoing and is kept with the PMC project.
 
 **The open problem** this leaves is that `tau` is a constant compared against a
 scale that depends on how well the model fits, and on sparse data it fits very
