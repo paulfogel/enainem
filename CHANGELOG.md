@@ -4,6 +4,15 @@ What changes for someone using the package. The measurements and reasoning
 behind each choice are in `experiments/robust_polish/DECISIONS.md` and
 `METHODS.md`; the full history is in the git log.
 
+## 2.2.2 (2026-12-24)
+
+Documentation only; the code is the same as 2.2.1.
+
+- README: the Target Polish section is shortened to what the option is for
+  and how to call it; the detail stays in `DECISIONS.md` and `METHODS.md`.
+- The analysis in `examples/PMC.ipynb` is described as work in progress, not
+  as published.
+
 ## 2.2.1 (2026-12-24)
 
 Includes 2.2.0, which was never published on PyPI.
