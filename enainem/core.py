@@ -1054,12 +1054,26 @@ def _fit_integrate_sources(
     # fit in ISM that sees the views as a matrix, which is where outliers live,
     # and its mask is not carried forward, so it would act as an
     # outlier-resistant initialization rather than as data exclusion. It was
-    # tried on 24 Dec 2026 and it destroys the fit -- on the PMC study,
-    # relative error 138 to 653 across seeds against 0.743792 unpolished. The
-    # preliminary factors themselves look sound (no null components, component
-    # 1-norms in the same range as the unpolished fit); what fails is
-    # downstream, in how straightening responds to a start fitted on 36% less
-    # data. Not understood, and not to be re-enabled without understanding it.
+    # tried twice on 24 Dec 2026 and does not work. With the scale taken over
+    # every entry it destroyed the fit outright: relative error 138 to 653
+    # across seeds on PMC against 0.743792 unpolished. With the scale taken
+    # over nonzero entries, which cut over-trimming there from 36% to 4.9%, it
+    # improved to 0.79, 7.6 and 61.5 across seeds -- better by two orders of
+    # magnitude, still unstable and still never better than not polishing.
+    #
+    # The instability was the refit's cold random start, colliding with the
+    # rule below that the preliminary NMF is the single place randomness
+    # enters ISM. Starting the refit from nndsvd of the masked data removes it
+    # entirely: 0.794656 on every seed. That start is now the default, so this
+    # particular objection no longer holds.
+    #
+    # What remains is that it buys nothing here. Scored on the entries the
+    # detector keeps, the two fits are a tie -- 0.806144 polished against
+    # 0.806482 not -- while the headline figure moves from 0.743792 to
+    # 0.794656, because a robust fit is then being scored on 2406 entries it
+    # was told to ignore. PMC has no outlier problem for it to solve, so all
+    # the flag does is shift the published number. Left off, and worth
+    # revisiting only on multi-view data that is known to be contaminated.
     original_robust = cls.robust
     if cls.robust:
         warnings.warn(

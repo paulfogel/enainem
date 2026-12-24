@@ -315,13 +315,23 @@ Everything in section 4 is dense synthetic data. PMC is the package's own
 worked example -- 4893 x 111, 91% zeros, max 8.606 against a nonzero median of
 0.285 -- and it behaves differently enough to change the advice.
 
-**Untouched, with no corruption at all, the method discards 18,010 entries,
-36.3% of the nonzero data.** On dense clean data the same settings discard
-2.7%. The cause is structural rather than a tuning accident: a rank-10 model
-reproduces the sea of zeros almost exactly, so `mean(E^2)` collapses, and a
-threshold calibrated against a dense residual then condemns a third of the real
-values. Nothing in section 4 gives any warning of this, because nothing in
-section 4 was sparse.
+**This is what found the scale bug.** Untouched, with no corruption at all,
+the method discarded 18,010 entries -- 36.3% of the nonzero data, against 2.7%
+on dense clean data. The cause was structural: a rank-10 model reproduces the
+sea of zeros almost exactly, so a `mean(E^2)` taken over *every* entry
+collapses, and the threshold then condemns a third of the real values.
+
+Taking the scale over the entries where the data is nonzero fixes it. On a
+dense matrix the two sets coincide, so dense results are unchanged entry for
+entry; on PMC the figure falls from 36.3% to **4.9%**, and on synthetic data at
+70% and 91% zeros over-trimming falls by 3x and 8x. With 200 outliers planted
+at 3x the maximum, false positives fall from 2,462 to 54 with detection
+unchanged at 100%. The numbers below for the all-entries scale are kept as the
+record of what the bug cost.
+
+Nothing in section 4 gave any warning of this, because nothing in section 4 was
+sparse. The dense synthetic grid was eight generator settings wide and had no
+sparsity axis at all.
 
 **Sensitivity is untouched.** With outliers injected at known positions, 100%
 were found in every configuration: 7,061 entries at 2x, 3x, 6x and 12x the
@@ -331,10 +341,11 @@ is the basin problem of section 3 appearing on real data and is what restarts
 on the masked objective would address.
 
 **Specificity is worst when there is least to find**, which is the practically
-awkward case: 7,061 planted outliers produce no false positives at all, 700
-produce 423, and 200 produce 2,502 -- twelve honest entries discarded for every
-real one. The scale's generosity is proportional to the contamination, so the
-method over-trims exactly when contamination is light.
+awkward case, and that remains true after the fix: with the corrected scale 200
+planted errors still cost 54 honest entries, where 7,061 cost none. The scale's
+generosity is proportional to the contamination, so the method over-trims
+exactly when contamination is light. (Before the fix the same figures were
+2,502 and none.)
 
 **ISM cannot use it.** ISM embeds the views in a tensor, so the internal fits
 meet the matrices-only guard. The natural remedy -- polishing the preliminary
@@ -352,8 +363,9 @@ outside dense data.
 
 ## 5. Limits
 
-- Dense data. On sparse data the method over-trims badly: 36% of the nonzero
-  entries on PMC with no corruption present (section 4b).
+- Sparse data over-trims more than dense: 4.9% of the nonzero entries on PMC
+  with no corruption present, against 2.7% on dense clean data (section 4b).
+  That is after taking the scale over nonzero entries; before, it was 36%.
 - Synthetic data apart from PMC, and one generator family.
 - Matrices only. Not one tensor tested; the public path raises on `ndim > 2`.
 - Specificity degrades below about 3 × max for scattered corruption.
@@ -406,3 +418,90 @@ multiplicative refit reaches 0.2001 where the masked refit reaches 0.0059.
 3. Expose the mask as a fitted attribute.
 4. L21 with a *column-wise* mask, the one untested idea that might beat CIM on
    structured corruption.
+
+## 9. The restore cutoff, and sparse column corruption
+
+Found and fixed on 24 Dec 2026, after 2.2.1 was otherwise settled.
+
+Sparse data here means sparse *by construction* -- sparse factors, so the
+product is genuinely low rank and mostly zero. Zeroing entries at random on
+top of a rank-3 product does not give sparse low-rank data: it gives a matrix
+needing rank 21 for 99% of its Frobenius norm, which no rank-3 fit can
+reproduce, robust or not (an ordinary fit on such clean data scores 0.7115).
+That generator was tried first and its results were discarded.
+
+On data sparse by construction, with 3 of 25 columns corrupted at 12x the
+maximum, detection caught only 95% of the outliers and the refit landed at
+0.1237, where the same refit handed a perfect mask reached 0.0035. The
+survivors numbered exactly `2 * n_components` per corrupted column -- 6 at
+rank 3, 10 at rank 5 -- which is the observed-count floor, restoring the
+entries it is written to restore.
+
+The floor is guarded: it may not restore an entry whose weight is below
+`_MIN_RESTORE_WEIGHT`, so that "a line that is corrupt throughout stays empty
+rather than having outliers pushed back into it". The guard was calibrated
+against scattered outliers, whose weights land near 1e-31, where 1e-3 sits far
+below anything condemned. Corruption that fills a line behaves differently:
+the model partly accommodates it, so its weights land just *under* the
+threshold -- measured at 9.65e-03 against `tau` = 1e-2 -- above the constant,
+and so the guard let them through. On dense data the same corruption produces
+weights far below 1e-3, the guard holds, all 24 corrupted columns are emptied,
+and the dense case works. That asymmetry was the whole of the defect.
+
+The fix is to take the cutoff as `max(_MIN_RESTORE_WEIGHT, tau)`: an entry the
+threshold condemned is never restored, whatever the scale of its weight. That
+removes this failure mode. Over the true-rank x guessed-rank design it raises
+the *median* sensitivity on sparse column corruption from 75-95% to 100%,
+changes the twelve cells not involving sparse column corruption by nothing to
+four decimals, and adds no false positive anywhere.
+
+### It does not make the case work
+
+Read over ten replicates and reported as the worst case rather than the
+median, sparse data with structured outliers still fails outright:
+
+| magnitude | true | guess | min caught | max false | worst NRMSE | reps failing |
+|-----------|------|-------|------------|-----------|-------------|--------------|
+|        3x |    3 |     3 |         0% |         0 |      0.3443 |      4 of 10 |
+|        3x |    3 |    15 |         0% |         0 |      0.0028 |      4 of 10 |
+|       12x |    3 |     3 |         0% |         0 |      0.4294 |      4 of 10 |
+|       12x |    3 |    15 |         0% |         0 |      0.0028 |      4 of 10 |
+|       12x |   15 |    15 |       100% |         0 |      0.0400 |      0 of 10 |
+
+Four replicates in ten catch nothing at all whenever the true rank is low.
+The median over the same ten reads 100%, which is how the earlier table in
+this section came to claim the case was fixed. It is not.
+
+The cause is not that the model absorbs the corruption. Residuals on
+corrupted entries run 1e6 to 1e9 times the clean ones in every replicate,
+failures included: the detector sees them. The weights straddle the
+threshold. Successes carry median weights of 3.6e-03 to 9.6e-03 on corrupted
+entries, failures 1.2e-02 to 1.9e-02, and `tau` is 1e-2, cutting through the
+middle of that distribution.
+
+What puts them there is the scale. `exp(-E^2/scale)` takes `scale` as the
+*mean* squared residual over live entries, and live excludes the zeros
+(section 4b). On sparse data that shrinks the denominator: 360 corrupted
+entries among roughly 1,800 live is 20%, and since they carry essentially the
+whole squared residual, `E^2/scale` lands near 5 and the weight near
+`exp(-5)`, which is 7e-03. The outliers set the threshold that judges them.
+How far above or below 1e-2 it lands then turns on how many clean entries
+happen to be nonzero in that replicate, which is why it is four in ten rather
+than all or none.
+
+A median-based scale was tried, `median(E^2)/0.4549`, and fails the other way.
+It reaches 100% sensitivity everywhere by condemning everything: up to 2,207
+false positives and NRMSE up to 251 on cases the mean scale fits to 0.003. In
+a well-fit NMF most residuals are near zero, so the median is near zero, the
+scale with it, and honest entries collapse along with the outliers. The
+Gaussian constant does not transfer to this residual distribution.
+
+So the mean scale is too permissive here and the median too aggressive. A
+scale that resists the outliers without condemning clean data -- a trimmed
+mean, or that constant calibrated against these residuals rather than assumed
+-- is the open problem. Until it is solved, sparse data with structured
+outliers is outside what this feature handles.
+
+Still open: detection occasionally missing an entire corrupted column at 52%
+zeros (survivors of 120 in the table above) is not the floor's doing and has
+not been diagnosed.

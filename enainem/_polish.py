@@ -56,6 +56,39 @@ from numpy.typing import NDArray
 # Weight below which a deficient line's entry is not worth restoring: a line
 # that is corrupt throughout stays empty instead of taking outliers back.
 _MIN_RESTORE_WEIGHT = 1e-3
+
+
+def _restore_floor(tau):
+    """The weight below which the floor may not restore an entry.
+
+    `_MIN_RESTORE_WEIGHT` was calibrated against scattered outliers, whose
+    weights land near 1e-31, so 1e-3 was far below anything the detector
+    condemned and the guard did what its docstring says: a line corrupt
+    throughout stayed empty. Corruption that fills a line is different. The
+    model partly accommodates it, so its weights land just under `tau` --
+    measured at 9.65e-03 against tau=1e-2 -- above the constant, and the floor
+    pushed them back in: `2 * n_components` outliers per corrupted column,
+    enough to pull the refit from 0.0037 to 0.1237.
+
+    Taking the larger of the constant and `tau` restores the intent: an entry
+    the threshold condemned is never restored, whatever the scale of its
+    weight. Over the true-rank x guessed-rank design, both corruption types,
+    dense and sparse, it raises median sensitivity on sparse column corruption
+    from 75-95% to 100%, adds no false positive, and leaves the twelve cells
+    not involving sparse column corruption unchanged to four decimals.
+
+    It does not make that case usable: read as the worst of ten replicates,
+    sparse data with structured outliers still catches nothing in four
+    replicates of ten at low true rank, for a reason this cutoff does not
+    touch -- the outliers inflate the CIM scale that judges them. See
+    experiments/robust_polish/METHODS.md, section 9.
+
+    Since `keep` is `D >= tau`, this makes the restoration loop unreachable:
+    it is kept because the floor is the thing being bounded, and a future
+    weight rule that is not a bare threshold would need it again. Removing it
+    outright is the obvious simplification and wants its own round.
+    """
+    return max(_MIN_RESTORE_WEIGHT, tau)
 # Solver iterations between target refreshes on the missing-value path.
 _MASKED_INNER = 40
 
@@ -82,10 +115,23 @@ def cim_weights(X: NDArray, B: list) -> NDArray:
     from .core import EPSILON, _generate_tensor
 
     residual = X - _generate_tensor(B)
-    return np.exp(
-        -np.square(np.nan_to_num(residual))
-        / max(np.nanmean(np.square(residual)), EPSILON)
-    )
+    squared = np.square(np.nan_to_num(residual))
+
+    # The scale is taken over the entries where the data is nonzero, not over
+    # every entry.  On a dense matrix the two are the same set, so this changes
+    # nothing there; on a sparse one it is the difference between working and
+    # not.  A model reproduces a sea of structural zeros almost exactly, so
+    # including them collapses the mean and a threshold calibrated against it
+    # then condemns the real values: on the PMC study, 91% zeros and no
+    # corruption present, the scale over all entries discards 36% of the
+    # nonzero data and the scale over nonzero entries discards 4.9%.  With 200
+    # planted outliers, 2,462 false positives against 54, detection unchanged
+    # at 100% either way.
+    live = np.isfinite(residual) & (np.nan_to_num(X) != 0)
+    if not live.any():                      # all-zero input: nothing to scale by
+        live = np.isfinite(residual)
+    scale = np.mean(squared[live]) if live.any() else EPSILON
+    return np.exp(-squared / max(scale, EPSILON))
 
 
 def fit_polished_coordinate_descent(
@@ -235,10 +281,24 @@ def fit_polished_coordinate_descent(
 
     keep = _mask_from_weights(D, observed, n_components, target_polish_tau)
 
-    rng_cold = check_random_state(random_state)
-    cold = [
-        rng_cold.random_sample(b.shape).astype(b.dtype) + 0.1 for b in B
-    ]
+    # Cold, and deterministic: nndsvd of the data with the flagged entries
+    # zeroed. The usual objection to nndsvd here -- that it takes an SVD of a
+    # corrupted matrix, so the start is bent by the outliers -- does not apply
+    # once they are masked out. Random starts give the same accuracy on every
+    # case measured, but are not reproducible.
+    from .core import _initialize_ntf
+
+    # The flagged entries go in as NaN, not as zeros: _initialize_ntf fills
+    # them with the observed mean before the SVD (which cannot take a NaN),
+    # which is the neutral statement about an entry whose value is in doubt.
+    # Zeroing them would assert that the outlier's true value is zero, and
+    # entries are flagged for sitting far from the fit, usually above it. The
+    # refit below sees the same NaNs, so start and solver agree on what is
+    # missing. Measured either way on dense and sparse data: identical to four
+    # decimals, so this is for consistency, not for accuracy.
+    cleaned = np.where(keep, X, np.nan)
+    cold = _initialize_ntf(cleaned, n_components, None, "nndsvd", False,
+                           random_state)
     B, n_iter_refit, scaled_violation, _ = fit_weighted_coordinate_descent(
         np.where(keep, X, np.nan), cold, update, l1_reg, l2_reg,
         tol, max_iter, random_state, verbose,
@@ -270,6 +330,14 @@ def _mask_from_weights(D, observed, n_components, tau):
 
     One pass over each axis is enough -- restoration only ever adds entries, so
     fixing one axis cannot push the other back below its floor.
+    
+
+    Known limitation: on data that is sparse by construction, with corruption
+    filling whole columns, the floor retains `2 * n_components` flagged
+    entries per corrupted column. They are correctly identified and kept
+    anyway, and at a large magnitude that is enough to spoil the refit. See
+    experiments/robust_polish/METHODS.md, section 9. Dense data and scattered
+    corruption are unaffected.
     """
     import numpy as np
 
@@ -295,7 +363,7 @@ def _mask_from_weights(D, observed, n_components, tau):
                 continue
             line_D = flat_D[:, k]
             for idx in np.argsort(-line_D):
-                if line_keep.sum() >= floor or line_D[idx] < _MIN_RESTORE_WEIGHT:
+                if line_keep.sum() >= floor or line_D[idx] < _restore_floor(tau):
                     break
                 if flat_obs[idx, k]:
                     line_keep[idx] = True

@@ -16,32 +16,89 @@ feature can honestly claim.
   The natural fix -- polishing ISM's preliminary NMF, the one fit there that
   sees the views as a matrix, whose mask is not carried forward and would
   therefore act as an outlier-resistant initialization rather than as data
-  exclusion -- was tried and destroys the model: relative error 138 to 653
-  across seeds on PMC against 0.743792 unpolished. The preliminary factors
-  themselves look sound, with no null components and 1-norms in the same range
-  as the unpolished fit; what fails is downstream, in how straightening
-  responds to a start fitted on 36% less data. Not understood. The reasoning
-  is recorded in `_fit_integrate_sources` so it is not re-tried blind.
+  exclusion -- was tried three times and is not worth having. With the scale
+  over every entry it destroyed the model (relative error 138 to 653 across
+  seeds). With the scale over nonzero entries it improved to 0.79, 7.6 and
+  61.5, still unstable. With the refit started from `nndsvd` of the masked
+  data it became exactly reproducible, 0.794656 on every seed -- the
+  instability had been the random start all along.
+
+  What is left is that it gains nothing. Scored on the entries the detector
+  keeps, the polished and unpolished fits are a tie, 0.806144 against
+  0.806482; the headline figure moves only because a robust fit is then scored
+  on 2406 entries it was told to ignore. PMC has no contamination for the
+  feature to find, so the flag changes the published number and nothing else.
+  Switched off for ISM, with a warning, and the reasoning recorded in
+  `_fit_integrate_sources`.
+
+### Fixed (2)
+
+- The floor that keeps a line identifiable could restore outliers it had
+  correctly identified. Its guard, `_MIN_RESTORE_WEIGHT`, was calibrated
+  against scattered outliers whose weights land near 1e-31; corruption filling
+  a whole line is partly accommodated by the model, so its weights land just
+  under `tau` -- 9.65e-03 against 1e-2 -- above the guard, which let them back
+  in at `2 * rank` per corrupted column. The cutoff is now
+  `max(_MIN_RESTORE_WEIGHT, tau)`, so an entry the threshold condemned is
+  never restored.
+
+  This raises median sensitivity on sparse column corruption from 75-95% to
+  100%, leaves the twelve cells not involving it unchanged to four decimals,
+  and adds no false positive anywhere.
+
+  It does not make that case usable. Read as the worst of ten replicates
+  rather than the median, sparse data with structured outliers still catches
+  0% in four replicates of ten whenever the true rank is low, at any
+  magnitude. The outliers are plainly visible -- their residuals run 1e6 to
+  1e9 times the clean ones -- but they inflate the mean squared residual that
+  serves as the CIM scale, so their weights land at 1.2e-02 to 1.9e-02 against
+  a `tau` of 1e-2 and fall on the wrong side of it. A median-based scale fails
+  the other way, condemning honest data wholesale. **Sparse data with
+  structured outliers is outside what this feature handles**; scattered
+  outliers on sparse data, and both kinds on dense data, are validated.
+  Section 9 of `experiments/robust_polish/METHODS.md` has the measurements.
+
+### Changed
+
+- The masked refit starts from `nndsvd` of the data with the flagged entries
+  zeroed, not from a random start. The usual objection to `nndsvd` here --
+  that it takes an SVD of a corrupted matrix, so the start is bent by the
+  outliers -- does not apply once they are masked out. Accuracy is unchanged
+  on every case measured, to three decimals on the synthetic figures and entry
+  for entry on the PMC masks; what changes is that the robust path is now
+  reproducible.
+- The CIM scale is taken over the entries where the data is nonzero, not over
+  every entry. On a dense matrix the two are the same set and nothing changes;
+  on a sparse one it is the difference between the feature working and not. A
+  model reproduces a sea of structural zeros almost exactly, so including them
+  collapses `mean(E^2)`, and a threshold calibrated against that then condemns
+  the real values.
+
+  Measured on the PMC study -- 4893 x 111, 91% zeros, no corruption present --
+  the flag discarded **36.3% of the nonzero entries** before this change and
+  **4.9%** after, which is the same range as the 2.7% on dense clean data. With
+  200 outliers planted at 3x the maximum: 2,462 false positives before, 54
+  after, detection unchanged at 100% in both. On synthetic data at 70% and 91%
+  zeros, over-trimming falls by 3x and 8x. Dense results are unchanged entry
+  for entry.
+
+  Found by inspection rather than by the tests, which had no sparse case at
+  all; the dense synthetic grid behind 2.2.0 gave no warning of any of this.
 
 ### Documentation
 
-- The 2.2.0 figures were measured on dense synthetic matrices and do not
-  generalize to sparse data. On the PMC study -- 4893 x 111, 91% zeros, no
-  corruption of any kind -- `robust=True` discards **36% of the nonzero
-  entries**. Against the 2.7% over-trimming measured on dense clean data, this
-  is an order of magnitude worse, and the cause is structural: a model that
-  reproduces a sea of zeros almost exactly collapses `mean(E^2)`, against which
-  a threshold calibrated on dense data condemns a third of the real values.
+- The 2.2.0 figures were measured on dense synthetic matrices. The sparse
+  behavior above is now recorded in the README and in
+  `experiments/robust_polish/METHODS.md`, together with what does *not* fail:
+  on PMC with outliers injected at known positions, 100% were found in every
+  configuration tried -- at 2x, 3x, 6x and 12x the data maximum, placed in
+  zero and in nonzero entries alike. Sensitivity was never the problem.
 
-  Sensitivity is unaffected -- on PMC with outliers injected at known
-  positions, 100% were found in every configuration tried, at 2x, 3x, 6x and
-  12x the data maximum, placed in zero and in nonzero entries alike. It is
-  specificity that fails, and it fails worst when there is least to find: 200
-  planted errors cost roughly 2,500 honest entries alongside them.
-
-  README and `experiments/robust_polish/METHODS.md` now say so. The practical
-  advice is that `robust=True` is for dense data until the threshold is made
-  to scale with the fit, which is the open problem.
+- Specificity is still worst when there is least to find: with the corrected
+  scale, 200 planted errors cost 54 honest entries, where 7,061 cost none. The
+  scale's generosity is proportional to the contamination, so a light
+  contamination is the awkward case. `tau` remains a constant compared against
+  a fitted scale, which is the open problem.
 
 ## 2.2.0 (2026-12-24)
 
