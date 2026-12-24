@@ -43,7 +43,7 @@ if _SRC:
     sys.path.insert(0, _SRC)
 
 from enainem.core import _generate_tensor, EPSILON  # noqa: E402
-from enainem._weighted import fit_weighted_coordinate_descent  # noqa: E402
+from enainem._weighted import _fit_weighted_coordinate_descent  # noqa: E402
 
 SOLVER = dict(update=[True, True], l1_reg=np.zeros(2), l2_reg=np.zeros(2),
               tol=1e-6, random_state=0, verbose=0)
@@ -67,7 +67,7 @@ def polished_weights(X, B0, n_refresh=12, inner=40, scale="mean"):
     for _ in range(n_refresh):
         D, _ = _weights(X, B, obs, scale)
         target = np.where(obs, avg * (1 - D) + D * X0, np.nan)
-        B = fit_weighted_coordinate_descent(target, B, max_iter=inner, **SOLVER)[0]
+        B = _fit_weighted_coordinate_descent(target, B, max_iter=inner, **SOLVER)[0]
     D, s = _weights(X, B, obs, scale)
     return D, obs, s
 
@@ -147,7 +147,7 @@ def fit_robust(X, rank, seed=0, tau=0.5, max_rounds=3, scale="mean",
             break
         previous = keep
         init = start(rank) if (rounds == 1 and cold) else [b.copy() for b in fit]
-        fit = fit_weighted_coordinate_descent(np.where(keep, X, np.nan), init,
+        fit = _fit_weighted_coordinate_descent(np.where(keep, X, np.nan), init,
                                               max_iter=600, **SOLVER)[0]
     return fit, keep, rounds
 

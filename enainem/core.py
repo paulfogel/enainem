@@ -69,14 +69,12 @@ from ._common import (
     OptimizationWarning,
     custom_showwarning,
     norm,
-    _ensure_minimum,
     _generate_tensor,
-    _nan_to_0,
 )
 from ._hals import _fit_coordinate_descent
 from ._init import _SVD_SEED, _initialize_ntf, _nndsvd, _svd
 from ._ism import Concat, Embed, View, _fit_integrate_sources
-from ._polish import fit_polished_coordinate_descent
+from ._polish import _fit_polished_coordinate_descent
 
 
 def _polished_with_mask(*args, **kwargs):
@@ -86,13 +84,13 @@ def _polished_with_mask(*args, **kwargs):
     to see, and the four-tuple the dispatch contract fixes has no room for it.
     It is stashed here and picked up by ``fit_transform`` as ``outliers_``.
     """
-    out = fit_polished_coordinate_descent(*args, return_mask=True, **kwargs)
+    out = _fit_polished_coordinate_descent(*args, return_mask=True, **kwargs)
     _polished_with_mask.last_mask = out[4]
     return out[:4]
 
 
 _polished_with_mask.last_mask = None
-from ._weighted import fit_weighted_coordinate_descent
+from ._weighted import _fit_weighted_coordinate_descent
 
 
 
@@ -153,7 +151,7 @@ class EnAInem(BaseEstimator):
     use_randomized_svd: bool, default=False
         use scikit-learn randomized svd. If False, numpy.linalg.svds is used.
 
-    tol: float, default=1.e-4
+    tol: float, default=1.e-6
         Tolerance of the stopping condition.
 
     max_iter: int, default=200
@@ -162,8 +160,8 @@ class EnAInem(BaseEstimator):
     random_state: int, RandomState instance or None, default=0
         Used when ``init`` == 'random', and always when ``robust=True``, whose
         detector starts from a random point whatever ``init`` says. With
-        ``init='nndsvd'`` and ``robust=False`` the fit is deterministic and
-        this has no effect.
+        ``init='nndsvd'``, ``robust=False`` and ``shuffle=False`` the fit is
+        deterministic and this has no effect.
 
         **A robust fit is reproducible only if this is pinned to a fixed
         value.** Left at None it varies from run to run, and so do the mask
@@ -231,6 +229,19 @@ class EnAInem(BaseEstimator):
         of the whole call on a problem the size of the PMC study. Left at 1,
         nothing changes.
 
+    warn_convergence : bool, default=False
+        Warn when a fit stops at ``max_iter`` without reaching ``tol``. Off by
+        default because one ISM fit runs many inner fits, most of which stop
+        there by design. To check a single fit without it, compare ``n_iter_``
+        with ``max_iter``. No other warning is affected.
+
+    shuffle : bool, default=False
+        Visit the components in a random order inside the solver, redrawn at
+        every sweep, as scikit-learn's NMF does under the same name. The fit
+        then depends on ``random_state`` whatever ``init`` is, which is the
+        way to see how far a solution depends on the order of its components:
+        refit over several seeds and compare.
+
     Attributes
     ----------
     Set by ``fit_transform`` and absent before it is called, following the
@@ -281,6 +292,8 @@ class EnAInem(BaseEstimator):
         "robust": ["boolean"],
         "target_polish_tau": [Interval(Real, 0, 1, closed="neither")],
         "n_restarts": [Interval(Integral, 1, None, closed="left")],
+        "warn_convergence": ["boolean"],
+        "shuffle": ["boolean"],
     }
 
     def __init__(
@@ -289,7 +302,7 @@ class EnAInem(BaseEstimator):
         *,
         init='nndsvd',
         use_randomized_svd=False,
-        tol=1e-4,
+        tol=1e-6,
         max_iter=200,
         random_state=0,
         verbose=0,
@@ -305,6 +318,8 @@ class EnAInem(BaseEstimator):
         robust=False,
         target_polish_tau=1e-2,
         n_restarts=1,
+        warn_convergence=False,
+        shuffle=False,
     ):
         self.n_components = n_components
         self.init = init
@@ -325,6 +340,8 @@ class EnAInem(BaseEstimator):
         self.robust = robust
         self.target_polish_tau = target_polish_tau
         self.n_restarts = n_restarts
+        self.warn_convergence = warn_convergence
+        self.shuffle = shuffle
 
         self._validate_params()
     
@@ -361,7 +378,7 @@ class EnAInem(BaseEstimator):
         "X": [list, "array-like"],
         "B": [list, "array-like", None],
         "update": [list, "boolean", None],
-        "alpha": [Interval(Real, 0, 1, closed="both"), None],
+        "alpha": [list, "array-like", None],
         "l1_ratio": [Interval(Real, 0, 1, closed="both"), None],
     },
     prefer_skip_nested_validation=True,
@@ -391,9 +408,11 @@ class EnAInem(BaseEstimator):
                 Update B with respect to each dimension of the tensor.
 
             alpha: list[float] or None, default=None
-                Constants multiplying the regularization terms, one per mode.
-                Set the nth element to zero for no regularization on the nth
-                mode.
+                Constants multiplying the regularization terms, one per mode,
+                each between 0 and 1. Zero leaves a mode unpenalized. When
+                only some modes are penalized, the columns of the others are
+                held at a fixed length, which is what makes the penalty hold;
+                the stopping rule then follows the change of the factors.
 
             l1_ratio: float, default=1
                 Regularization mixing parameter, 0 <= l1_ratio <= 1. At 0 the
@@ -478,6 +497,13 @@ class EnAInem(BaseEstimator):
 
         New code reads better with the named keys, which also match the
         names used by the R interface.        """
+        if self.warn_convergence:
+            return self._fit_transform(X, B, update, alpha, l1_ratio)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", ConvergenceWarning)
+            return self._fit_transform(X, B, update, alpha, l1_ratio)
+
+    def _fit_transform(self, X, B=None, update=None, alpha=None, l1_ratio=1.0):
         verbose = self.verbose
 
         if isinstance(X, np.ndarray):
@@ -518,11 +544,10 @@ class EnAInem(BaseEstimator):
                         UserWarning,
                         stacklevel=2,
                     )
-            extra = (
-                {"target_polish_tau": self.target_polish_tau,
-                 "n_restarts": self.n_restarts}
-                if self.robust else {}
-            )
+            extra = {"shuffle": self.shuffle}
+            if self.robust:
+                extra.update(target_polish_tau=self.target_polish_tau,
+                             n_restarts=self.n_restarts)
             B, n_iter, violation, relative_error = solver(
                 X,
                 B, 
@@ -710,13 +735,13 @@ class EnAInem(BaseEstimator):
                 allow_nd=False,
             )
             # check all views share same dimension 0
-            X_view_nan_to_0 = np.nan_to_num(X[view], nan=0.0)
+            X0_view = np.nan_to_num(X[view], nan=0.0)
             _check_init(
-                        X_view_nan_to_0, 
+                        X0_view, 
                         (X[0].shape[0], X[view].shape[1]), 
                         f"ISM (input X[{view}])"
                     )
-            check_non_negative(X_view_nan_to_0, f"X[{view}]")
+            check_non_negative(X0_view, f"X[{view}]")
 
             # A row with no observed value in this view cannot be embedded.
             # The multiplicative updates of the embedding drive it to zero, the
@@ -787,35 +812,30 @@ class EnAInem(BaseEstimator):
         alpha: Union[list[float], None] = None, 
         l1_ratio: float = 1.0
     ) -> Tuple[NDArray, NDArray]:
-        """Compute scaled regularization terms
-        The regularization terms are scaled by to keep their impact balanced
-        with respect to one another.
+        """Turn ``alpha`` and ``l1_ratio`` into the solver's L1 and L2 terms.
+
+        The penalty on a mode is scaled by the number of entries each of its
+        rows explains, the product of the sizes of the other modes, as
+        scikit-learn scales the penalty on W by the number of columns. One
+        value of ``alpha`` then means the same strength on every mode.
         """
         n_dims = X.ndim
 
         if alpha is None:
-            l1_reg = np.zeros(X.ndim)
-        else:
-            l1_reg = np.array(alpha)
-            if l1_reg.shape[0] != n_dims:
-                raise ValueError(
-                    (
-                        f"Regularization array has {l1_reg.shape[0]} elements"
-                        f" but the tensor dimension is {n_dims}."
-                    )
-                )
-            elif ((1 < l1_reg) | (l1_reg < 0)).any():
-                raise ValueError("All regularization terms must be in range 0 to 1.")
+            return (np.zeros(n_dims), np.zeros(n_dims))
 
-        assert l1_ratio >= 0, "l1_ratio must be in range 0 to 1."
-        assert l1_ratio <= 1, "l1_ratio must be in range 0 to 1."
+        alpha = np.asarray(alpha, dtype=float)
+        if alpha.shape != (n_dims,):
+            raise ValueError(
+                f"alpha must hold one value per mode: {n_dims} expected,"
+                f" {alpha.size} given."
+            )
+        if ((alpha < 0) | (alpha > 1)).any():
+            raise ValueError("All regularization terms must be in range 0 to 1.")
+        if not 0 <= l1_ratio <= 1:
+            raise ValueError("l1_ratio must be in range 0 to 1.")
 
-        for dim in range(n_dims):
-            shape_product = 1
-            for j in range(n_dims):
-                if j != dim:
-                    shape_product *= X.shape[dim]
-            l1_reg[dim] *= shape_product * l1_ratio
-        
-        l2_reg = l1_reg * (1.0 - l1_ratio)
+        scale = np.array([X.size / X.shape[dim] for dim in range(n_dims)])
+        l1_reg = alpha * scale * l1_ratio
+        l2_reg = alpha * scale * (1.0 - l1_ratio)
         return (l1_reg, l2_reg)

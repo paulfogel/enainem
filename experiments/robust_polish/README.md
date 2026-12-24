@@ -21,8 +21,8 @@ minutes each on one core.
 
 `pipeline.py` still carries its own copy of the detection and masking logic,
 which now also lives in the package (`enainem/_polish.py`). Two copies will
-drift. The fix is to delete `pipeline.py`, import `cim_weights`,
-`_mask_from_weights` and `fit_polished_coordinate_descent` from the package,
+drift. The fix is to delete `pipeline.py`, import `_cim_weights`,
+`_mask_from_weights` and `_fit_polished_coordinate_descent` from the package,
 and keep only what the package does not ship -- the generators, the scoring,
 and `lts()` -- in a `helpers.py`. The call sites in exp2, exp3 and exp4 need
 adapting to the package signature, which is why this was not finished on the

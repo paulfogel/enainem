@@ -12,7 +12,7 @@ import numpy as np
 from numpy.typing import NDArray
 from sklearn.utils.extmath import safe_sparse_dot
 
-from ._common import EPSILON, OptimizationWarning, norm, _ensure_minimum, _nan_to_0
+from ._common import EPSILON, OptimizationWarning, norm
 
 
 def _integrate_views(
@@ -93,22 +93,22 @@ def _integrate_views(
                 # do not update estimated view after concat.H update
                 BHt_masked = M * (B_view @ H_view.T)
                 numerator = safe_sparse_dot(B_view.T, X0)
-                denominator = _ensure_minimum(B_view.T @ BHt_masked, EPSILON)
+                denominator = np.maximum(B_view.T @ BHt_masked, EPSILON)
                 H_view *= (numerator / denominator).T
                 numerator = safe_sparse_dot(X0, H_view)
-                denominator = _ensure_minimum(BHt_masked @ H_view, EPSILON)
+                denominator = np.maximum(BHt_masked @ H_view, EPSILON)
                 B_view *= numerator / denominator
             else:
                 numerator = safe_sparse_dot(B_view.T, X0)
-                denominator = _ensure_minimum(B_view.T @ ((B_view @ H_view.T) * M), EPSILON)
+                denominator = np.maximum(B_view.T @ ((B_view @ H_view.T) * M), EPSILON)
                 H_view *= (numerator / denominator).T
                 numerator = safe_sparse_dot(X0, H_view)
-                denominator =_ensure_minimum((M * (B_view @ H_view.T)) @ H_view, EPSILON)
+                denominator =np.maximum((M * (B_view @ H_view.T)) @ H_view, EPSILON)
                 B_view *= numerator / denominator
 
         # Normalize B_view by max column and update H_view
-        temp = _ensure_minimum(np.linalg.norm(B, ord=1, axis=0), EPSILON)
-        # temp = _ensure_minimum(np.max(B, axis=0), EPSILON)
+        temp = np.maximum(np.linalg.norm(B, ord=1, axis=0), EPSILON)
+        # temp = np.maximum(np.max(B, axis=0), EPSILON)
         # temp = 1
         B_view /= temp
         H_view *= temp
@@ -295,7 +295,7 @@ def _ism_setup(
             index=view,
             span=slice(view_ind[view][0], view_ind[view][1]),
             X=concat.X[:, view_ind[view][0]:view_ind[view][1]],
-            X0=_nan_to_0(X[view]),
+            X0=np.nan_to_num(X[view], nan=0.0),
             mask=np.where(np.isnan(X[view]), 0, 1),
         )
         for view in range(n_views)
@@ -448,9 +448,9 @@ def _fit_integrate_sources(
         cls.n_components = original_n_components
         concat.H = res["B"][1]
         # temp = 1
-        temp = _ensure_minimum(np.linalg.norm(B, ord=1, axis=0), EPSILON)
-        # temp = _ensure_minimum(np.max(B, axis=0), EPSILON)
-        # temp = _ensure_minimum(np.percentile(B, 95, axis=0), EPSILON)
+        temp = np.maximum(np.linalg.norm(B, ord=1, axis=0), EPSILON)
+        # temp = np.maximum(np.max(B, axis=0), EPSILON)
+        # temp = np.maximum(np.percentile(B, 95, axis=0), EPSILON)
         B /= temp
         concat.H *= temp
         if np.isclose(temp, EPSILON).any():
@@ -498,7 +498,7 @@ def _fit_integrate_sources(
         )
         cls.init = "nndsvd"
         concat.H = res["B"][1]
-        temp = _ensure_minimum(np.linalg.norm(B, ord=1, axis=0), EPSILON)
+        temp = np.maximum(np.linalg.norm(B, ord=1, axis=0), EPSILON)
         B = B / temp
         concat.H = concat.H * temp
         if concat.H_mask is not None:

@@ -15,7 +15,7 @@ import numpy as np
 
 from pipeline import (SOLVER, contaminate, fit_robust, nrmse, score, synthetic)
 from enainem.core import _fit_coordinate_descent
-from enainem._polish import fit_polished_coordinate_descent
+from enainem._polish import _fit_polished_coordinate_descent
 
 REPS = 20
 SETTINGS = [
@@ -48,7 +48,7 @@ def main():
                 B = _fit_coordinate_descent(Xc, [b.copy() for b in B0],
                                             max_iter=600, **SOLVER)[0]
                 plain.append(nrmse(X, B[0] @ B[1].T, ok))
-                B = fit_polished_coordinate_descent(
+                B = _fit_polished_coordinate_descent(
                     Xc, [b.copy() for b in B0], max_iter=600,
                     target_polish="CIM", **SOLVER)[0]
                 polish.append(nrmse(X, B[0] @ B[1].T, ok))

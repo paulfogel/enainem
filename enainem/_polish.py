@@ -22,8 +22,9 @@ tensors: the code handles any number of modes, but none has been tested.
 Design decisions and the measurements behind them:
 experiments/robust_polish/DECISIONS.md. Experiments: METHODS.md beside it.
 
-Fogel et al., "The Target Polish: a new approach to outlier-resistant
-non-negative matrix and tensor factorization".
+Fogel, Paul, Geissler, Christophe, and Luta, George. "The Target Polish: A New
+Approach to Outlier-Resistant Non-Negative Matrix and Tensor Factorization".
+arXiv:2507.10484 [cs.LG], 2025. https://arxiv.org/abs/2507.10484
 """
 
 from typing import Tuple, Union
@@ -35,12 +36,14 @@ from ._common import (
     EPSILON,
     ConvergenceWarning,
     norm,
-    _ensure_minimum,
+    _factor_change,
     _generate_tensor,
+    _pin_scale,
+    _scale_anchor,
 )
 from ._hals import _my_update_coordinate_descent
 from ._init import _initialize_ntf
-from ._weighted import fit_weighted_coordinate_descent
+from ._weighted import _fit_weighted_coordinate_descent
 
 # Solver iterations between target refreshes on the missing-value path.
 _MASKED_INNER = 40
@@ -52,7 +55,7 @@ _MASKED_INNER = 40
 _REFIT_TOL = 1e-4
 
 
-def cim_weights(X: NDArray, B: list) -> NDArray:
+def _cim_weights(X: NDArray, B: list) -> NDArray:
     """Correntropy weights in [0, 1], large where the fit is good.
 
     ``exp(-E^2/sigma^2)`` redescends, so a grossly outlying entry gets a
@@ -78,7 +81,7 @@ def cim_weights(X: NDArray, B: list) -> NDArray:
     return np.exp(-squared / max(scale, EPSILON))
 
 
-def fit_polished_coordinate_descent(
+def _fit_polished_coordinate_descent(
     X: NDArray,
     B: list[NDArray],
     update: list[bool],
@@ -94,6 +97,7 @@ def fit_polished_coordinate_descent(
     return_mask: bool = False,
     return_weights: bool = False,
     n_restarts: int = 1,
+    shuffle: bool = False,
 ) -> Tuple[list[NDArray], int, float, float]:
     """Outlier-resistant fast-HALS.
 
@@ -129,6 +133,14 @@ def fit_polished_coordinate_descent(
     B, n_iter, scaled_violation, relative_error
         and ``keep`` with ``return_mask``, or ``keep, D, B_stage1`` with
         ``return_weights``.
+
+    References
+    ----------
+    .. [1] :doi:`"The Target Polish: A New Approach to Outlier-Resistant
+    Non-Negative Matrix and Tensor Factorization"
+    https://arxiv.org/abs/2507.10484`
+    Fogel, Paul, Geissler, Christophe, and Luta, George. arXiv, Computer
+    Science, Machine Learning, 2025.
     """
     import warnings
     from functools import reduce
@@ -145,7 +157,6 @@ def fit_polished_coordinate_descent(
     B = [check_array(b, order="C") for b in B]
     n_components = B[0].shape[1]
     rng = check_random_state(random_state)
-    shuffle = False
 
     # Stage 1 is a detector and must not start from an SVD of the data it is
     # meant to screen: the caller's B comes from the estimator's `init`, whose
@@ -160,13 +171,13 @@ def fit_polished_coordinate_descent(
     # Normalize components prior to the updating loop.
     avg_component = (np.nanmean(X) / n_components) ** (1 / n_dims)
     for dim in range(n_dims - 1):
-        temp = _ensure_minimum(np.mean(B[dim], axis=0), EPSILON) / avg_component
+        temp = np.maximum(np.mean(B[dim], axis=0), EPSILON) / avg_component
         B[dim] /= temp
         B[-1] *= temp
     B[-1] *= np.nanmean(X) / max(np.mean(_generate_tensor(B)), EPSILON)
 
     HHt_buffer = reduce(
-        lambda x, y: _ensure_minimum(x * y, EPSILON),
+        lambda x, y: np.maximum(x * y, EPSILON),
         [B[dim].T @ B[dim] for dim in range(n_dims)],
     )
 
@@ -184,18 +195,24 @@ def fit_polished_coordinate_descent(
     scaled_violation = 0.0
     n_iter = 0
 
+    # Scale pinned on unpenalized modes when only some are penalized, as in
+    # _fit_coordinate_descent.
+    anchor, free = _scale_anchor(l1_reg, l2_reg, update)
+
     for n_iter in range(1, (max_iter if complete else 0) + 1):
         violation = 0
+        if anchor is not None:
+            B_prev = [b.copy() for b in B]
 
         B_strided = [B[dim][strided[dim]] for dim in range(n_dims)]
-        D_strided = cim_weights(X[strided], B_strided)
+        D_strided = _cim_weights(X[strided], B_strided)
         DX_strided = avg * (1 - D_strided) + D_strided * X[strided]
         target_change = norm(DX_strided - DX_0_strided) / max(
             norm(DX_0_strided), EPSILON
         )
         if target_change > target_polish_threshold:
             DX_0_strided = DX_strided.copy()
-            D = cim_weights(X, B)
+            D = _cim_weights(X, B)
             DX = avg * (1 - D) + D * X
 
         for dim in range(n_dims):
@@ -214,14 +231,18 @@ def fit_polished_coordinate_descent(
                 X_dim = DX.T
                 XHt = safe_sparse_dot(X_dim, B[0])
 
-            HHt = HHt_buffer / _ensure_minimum(B[dim].T @ B[dim], EPSILON)
+            HHt = HHt_buffer / np.maximum(B[dim].T @ B[dim], EPSILON)
             # HHt is copied when l2_reg is non-zero, since the update modifies it.
             HHt_copy = HHt.copy() if l2_reg[dim] != 0.0 else HHt
             violation += _my_update_coordinate_descent(
                 X_dim, B[dim], XHt, HHt_copy, l1_reg[dim], l2_reg[dim], shuffle, rng
             )
-            np.copyto(HHt_buffer, HHt * _ensure_minimum(B[dim].T @ B[dim], EPSILON))
+            np.copyto(HHt_buffer, HHt * np.maximum(B[dim].T @ B[dim], EPSILON))
+            if dim in free:
+                _pin_scale(B, dim, anchor, avg_component)
 
+        if anchor is not None:
+            violation = _factor_change(B, B_prev)
         if n_iter == 1:
             violation_init = violation
         if violation_init == 0:
@@ -246,9 +267,10 @@ def fit_polished_coordinate_descent(
     if not complete:
         B, D = _polished_weights_masked(
             X, B, observed, update, l1_reg, l2_reg, random_state, max_iter,
+            shuffle=shuffle,
         )
     else:
-        D = cim_weights(X, B)
+        D = _cim_weights(X, B)
 
     B_stage1 = [b.copy() for b in B]
     keep = _mask_from_weights(D, observed, n_components, target_polish_tau)
@@ -270,9 +292,9 @@ def fit_polished_coordinate_descent(
                 if upd else b.copy()
                 for b, upd in zip(B_stage1, update)
             ]
-        cand, n_it, viol, _ = fit_weighted_coordinate_descent(
+        cand, n_it, viol, _ = _fit_weighted_coordinate_descent(
             masked, cold, update, l1_reg, l2_reg, _REFIT_TOL, max_iter,
-            random_state, verbose,
+            random_state, verbose, shuffle=shuffle,
         )
         # One mask for every restart, so the objective is over one entry set
         # and the comparison between them is valid.
@@ -327,7 +349,7 @@ def _zero_dead_lines(B, keep):
 
 
 def _polished_weights_masked(X, B, observed, update, l1_reg, l2_reg,
-                             random_state, max_iter):
+                             random_state, max_iter, shuffle=False):
     """Stage 1 for data that has missing entries of its own.
 
     Separate from the complete-data loop above for the reason the module
@@ -342,10 +364,10 @@ def _polished_weights_masked(X, B, observed, update, l1_reg, l2_reg,
     X0 = np.nan_to_num(X)
     refreshes = max(1, max_iter // _MASKED_INNER)
     for _ in range(refreshes):
-        D = cim_weights(X, B)
+        D = _cim_weights(X, B)
         target = np.where(observed, avg * (1 - D) + D * X0, np.nan)
-        B = fit_weighted_coordinate_descent(
+        B = _fit_weighted_coordinate_descent(
             target, B, update, l1_reg, l2_reg, 0.0, _MASKED_INNER,
-            random_state, 0,
+            random_state, 0, shuffle=shuffle,
         )[0]
-    return B, cim_weights(X, B)
+    return B, _cim_weights(X, B)

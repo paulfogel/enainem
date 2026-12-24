@@ -17,3 +17,18 @@ test_that("a missing backend produces an actionable message", {
   expect_match(msg, "Interpreters searched")
   expect_match(msg, "RETICULATE_PYTHON")
 })
+
+test_that("a backend older than the R package is recognized", {
+  # R x.y needs Python x.y or later; the third number is free on each side.
+  old <- enainem:::backend_too_old
+  expect_true(old("2.1.0", "2.2.0"))
+  expect_true(old("1.3.5", "2.2.0"))
+  expect_false(old("2.2.0", "2.2.0"))
+  expect_false(old("2.2.1", "2.2.0"))
+  expect_false(old("2.3.0", "2.2.5"))
+  expect_false(old("3.0.0", "2.2.0"))
+  # A version string that cannot be parsed is not grounds for refusing.
+  expect_false(old("2.2.1.dev0+local", "2.2.0"))
+  expect_false(old("unknown", "2.2.0"))
+})
+

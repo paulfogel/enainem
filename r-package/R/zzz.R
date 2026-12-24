@@ -211,14 +211,36 @@ enainem_available <- function() {
 #' }
 #' @export
 install_enainem <- function(envname = NULL, method = "auto", ...) {
-  reticulate::py_install("enainem>=2.0.1", envname = envname,
+  reticulate::py_install("enainem>=2.2.1", envname = envname,
                          method = method, ...)
   .state$python <- NULL   # discovery must run again against the new install
+  .state$version_ok <- NULL
   invisible(NULL)
 }
 
+## The R package carries the version of the Python package it goes with: R x.y
+## needs Python x.y or later. An older backend lacks arguments this package
+## passes, and would fail with an obscure "unexpected keyword argument".
+backend_too_old <- function(backend, package = utils::packageVersion("enainem")) {
+  b <- tryCatch(numeric_version(backend), error = function(e) NULL)
+  if (is.null(b) || length(unlist(b)) < 2L) return(FALSE)
+  b[1, 1:2] < numeric_version(package)[1, 1:2]
+}
+
 require_backend <- function() {
-  if (enainem_available()) return(invisible(TRUE))
+  if (enainem_available()) {
+    if (is.null(.state$version_ok)) {
+      v <- enainem_backend()$version
+      if (isTRUE(backend_too_old(v))) {
+        need <- paste(unlist(utils::packageVersion("enainem"))[1:2], collapse = ".")
+        stop("The Python module enainem is at version ", v, ", and this R ",
+             "package needs ", need, " or later.\n\n",
+             "Update it with:    install_enainem()", call. = FALSE)
+      }
+      .state$version_ok <- TRUE
+    }
+    return(invisible(TRUE))
+  }
 
   tried <- python_candidates()
   msg <- paste0(

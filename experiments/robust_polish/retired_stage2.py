@@ -25,7 +25,7 @@ def retired_weighted_refit(X, B, update, l1_reg, l2_reg, tol, max_iter,
 
     from scipy.linalg import khatri_rao
 
-    from enainem.core import (EPSILON, ConvergenceWarning, _ensure_minimum,
+    from enainem.core import (EPSILON, ConvergenceWarning,
                               _generate_tensor, norm)
 
     n_dims = X.ndim
@@ -56,7 +56,7 @@ def retired_weighted_refit(X, B, update, l1_reg, l2_reg, tol, max_iter,
                 Ht = B[(dim + 1) % 2]
 
             H = Ht.T
-            denominator = _ensure_minimum((D_dim * (B[dim] @ H)) @ Ht, EPSILON)
+            denominator = np.maximum((D_dim * (B[dim] @ H)) @ Ht, EPSILON)
             B[dim] = B[dim] * ((D_dim * X_dim) @ Ht) / denominator
 
         # Assess the error change on the same strided subsample.

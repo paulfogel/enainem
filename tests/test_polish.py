@@ -35,7 +35,7 @@ import warnings
 import numpy as np
 
 from enainem import EnAInem
-from enainem._polish import cim_weights, fit_polished_coordinate_descent
+from enainem._polish import _cim_weights, _fit_polished_coordinate_descent
 from enainem.core import _fit_coordinate_descent
 
 N_ROWS, N_COLS, RANK = 120, 25, 3
@@ -57,7 +57,7 @@ def _fit(X, robust=False, seed=7, max_iter=200, mask=False):
         if not robust:
             out = _fit_coordinate_descent(*args)
         else:
-            out = fit_polished_coordinate_descent(*args, return_mask=mask)
+            out = _fit_polished_coordinate_descent(*args, return_mask=mask)
     fitted = np.einsum("ik,jk->ij", *[np.asarray(b) for b in out[0]])
     return (fitted, out[4]) if mask else fitted
 
@@ -153,9 +153,9 @@ class TestCleanData(unittest.TestCase):
         args = (self.X, B0, [True, True], np.zeros(2), np.zeros(2), 1e-6, 200, 0, 0)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            _, _, _, _, tight = fit_polished_coordinate_descent(
+            _, _, _, _, tight = _fit_polished_coordinate_descent(
                 *args, target_polish_tau=1e-2, return_mask=True)
-            _, _, _, _, loose = fit_polished_coordinate_descent(
+            _, _, _, _, loose = _fit_polished_coordinate_descent(
                 *args, target_polish_tau=0.5, return_mask=True)
         self.assertLess(int((~tight).sum()), 250)
         self.assertGreater(int((~loose).sum()), 2 * int((~tight).sum()))
@@ -199,7 +199,7 @@ class TestWeights(unittest.TestCase):
         self.B = [np.maximum(rng.random((n, RANK)), 1e-3) for n in self.X.shape]
 
     def test_weights_are_bounded_and_finite(self):
-        D = cim_weights(self.X, self.B)
+        D = _cim_weights(self.X, self.B)
         self.assertEqual(D.shape, self.X.shape)
         self.assertTrue(np.isfinite(D).all())
         self.assertGreaterEqual(D.min(), 0.0)
@@ -208,7 +208,7 @@ class TestWeights(unittest.TestCase):
     def test_weights_ignore_missing_entries(self):
         X = self.X.copy()
         X[0, 0] = np.nan
-        D = cim_weights(X, self.B)
+        D = _cim_weights(X, self.B)
         self.assertTrue(np.isfinite(D).all())
 
 
@@ -271,7 +271,7 @@ class TestEstimatorAndGuards(unittest.TestCase):
         B0 = [np.maximum(rng.random((n, RANK)), 1e-3) for n in T.shape]
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            _, _, _, err = fit_polished_coordinate_descent(
+            _, _, _, err = _fit_polished_coordinate_descent(
                 T, B0, [True] * 3, np.zeros(3), np.zeros(3), 1e-6, 200, 0, 0)
         self.assertLess(err, 0.2)
 

@@ -284,6 +284,60 @@ would offer a knob that varies nothing worth varying: against enAInem 1.3.5 on
 a 4894 x 111 two-view problem at rank 10, changing it moved the factors by at
 most 1.7e-13 and the relative errors by at most 2.2e-16.
 
+### Partial penalties: the scale of unpenalized modes is pinned
+
+Regularization (`alpha`, one value per mode) adds to the loss, for each
+penalized mode, an L1 or L2 term on its factor. A factorization has a free
+scale: multiply one mode's factor by 10 and divide another's by 10, and the
+reconstruction is unchanged. If one mode is penalized and another is not, the
+solver can therefore shrink the first and grow the second at no cost to the
+fit, and the penalty fades. Measured on a 30 x 20 x 10 tensor of rank 3 whose
+mode-1 factor has 53 zeros among 90 entries, with L1 on mode 1 alone at
+`alpha` 0.01, zeros found in mode 1 and L1 norm of the first two factors:
+
+| iterations | zeros, free scale | norms, free scale | zeros, pinned | norms, pinned |
+|------------|-------------------|-------------------|---------------|---------------|
+|         20 |                35 |      88.3 /    76.6 |          47 | 132.1 / 41.4 |
+|        200 |                25 |      53.6 /   167.9 |          53 | 132.1 / 41.4 |
+|      2,000 |                 5 |      18.8 /  1597.9 |          53 | 132.1 / 41.4 |
+|     20,000 |                 2 |       3.1 / 32808.3 |          53 | 132.1 / 41.4 |
+
+With the scale free the answer depends on when the solver stops. So after
+each update of an unpenalized mode its columns are brought back to a fixed
+length -- root mean square equal to the value the initial normalization uses
+-- and a penalized mode takes the factor (`_pin_scale`). The reconstruction
+and the Gram buffer are unchanged by that pair of rescalings, which is why it
+is applied after the buffer is refreshed and not before. This is the usual
+convention of sparse coding: the dictionary is normalized, the codes carry
+the penalty.
+
+Three consequences.
+
+The stopping rule changes for such a fit. At the solution the update of an
+unpenalized mode still moves it along its own direction, to be pulled back by
+the pinning, so the projected gradient does not vanish and the usual
+criterion never fires: every fit ran to `max_iter`. The change of the factors
+over a sweep is monitored instead, scaled by its value at the first sweep and
+compared with the same `tol`. The fit above then stops at 37 iterations.
+
+Nothing changes otherwise. With no penalty, or with one on every updated
+mode, there is nothing to pin and the code path is the previous one.
+
+A penalty on every mode is well posed but slow: 8,445 iterations at `tol`
+1e-6 on the same tensor, against 37 for the penalty on mode 1 alone, because
+the scale between penalized modes settles only through alternating updates.
+Balancing it in closed form is the obvious improvement and has not been done.
+
+The strength behaves as a tuning constant should. At 0.001, 0.003, 0.01,
+0.03, 0.1 and 0.3 the fit finds 3, 13, 53, 53, 54 and 61 zeros, of which
+3, 13, 53, 53, 53 and 53 are true; relative error goes from 0.0030 to 0.0512.
+With 10% of the entries missing, 0.01 again finds the 53 and no other.
+
+The penalty on a mode is scaled by the product of the sizes of the other
+modes, the number of entries each of its rows explains, as scikit-learn
+scales the penalty on W by the number of columns. Re-run:
+`experiments/regularization/partial_penalty.py`.
+
 ---
 
 ## Open questions
@@ -330,7 +384,7 @@ PMC the gap test finds nothing to begin with.
 Parked, not refuted: the null calibration it implements is the one thing `tau`
 cannot do, and clean data provably wants no trimming. A version whose
 threshold is estimated per dataset rather than fixed is the obvious successor.
-`fit_polished_coordinate_descent` keeps a `return_weights` flag for it: it
+`_fit_polished_coordinate_descent` keeps a `return_weights` flag for it: it
 returns the detector's weight field alongside the mask, and since
 `D = exp(-E^2/scale)`, `-log(D)` recovers `E^2/scale`, whose ratios between
 entries are free of the scale.

@@ -21,9 +21,33 @@ Includes 2.2.0, which was never published on PyPI.
   towards 5e-2 for a sparse matrix with heavily corrupted rows or columns.
 - `n_restarts` (default 1): number of restarts of the robust refit, the best
   being kept. 5 restarts cost roughly 2.4x the call.
+- `shuffle` (default `False`): visit the components in a random order inside
+  the solver, redrawn at every sweep, as scikit-learn's NMF does. The fit then
+  depends on `random_state` whatever `init` is, which lets a solution be
+  checked against the order of its components.
+
+### Fixed
+
+- Regularization of NTF (`alpha`, `l1_ratio` in `fit_transform`) works. It
+  could not be used: `alpha` was documented as one value per mode and checked
+  as a single number. Three corrections: the argument is accepted as
+  documented; the penalty on a mode is scaled by the sizes of the other modes,
+  as scikit-learn does for matrices; and `l1_ratio=0` now gives an L2 penalty,
+  where it gave none.
+- A penalty on some modes only now holds. It used to fade as iterations grew,
+  the unpenalized modes absorbing the scale of the penalized ones. The columns
+  of unpenalized modes are held at a fixed length, and such a fit stops on the
+  change of its factors.
 
 ### Changed
 
+- The warning "Maximum number of iterations reached" is off by default.
+  Pass `warn_convergence=True` to have it back, or compare `n_iter_` with
+  `max_iter`. One ISM fit runs many inner fits that stop there by design, so
+  the warning was mostly noise. No other warning is affected.
+- `tol` defaults to 1e-6, no longer 1e-4. The examples, the R interface and
+  the published analyses already passed 1e-6 explicitly; a call that relied on
+  the default now iterates longer and can differ in the last decimals.
 - Under `robust=True`, `relative_error` is computed over the entries the fit
   used, not over every observed entry.
 - Under `robust=True`, `init` has no effect. `init='custom'` warns and the
@@ -34,6 +58,27 @@ Includes 2.2.0, which was never published on PyPI.
   it raises.
 - Internal: `core.py` is split into 7 modules and private helpers are renamed.
   No change to the public API or to any result without `robust=True`.
+- `fit_polished_coordinate_descent`, which 2.0.x documented for direct import
+  from `enainem._polish`, is now `_fit_polished_coordinate_descent`, private
+  like the other solvers. Use `robust=True`.
+
+### Changed (R package, 2.2.0)
+
+- The R package takes the version of the Python package it goes with: R x.y
+  works with Python x.y, and the third number is free on each side. It was
+  0.1.3. A Python module older than the R package needs is reported at the
+  first call, with the command to update it.
+- `ntf()` and `ism()` take the same arguments as the Python estimator.
+  `ntf()` gains `robust`, `target_polish_tau`, `n_restarts`, `B`, `update`,
+  `alpha`, `l1_ratio`,
+  `use_randomized_svd` and `dim_order` (counted from 1), and returns
+  `violation` and, for a robust fit, `outliers` and `used`. `ism()` gains
+  `max_iter_int`, `n_iter_mult`, `use_fast_mult_rules`, `update_embed` and
+  `use_randomized_svd`, and returns `H_embed`, `Q_embed` and `X_embed`. Both
+  take `warn_convergence` and `shuffle`.
+- `fitted()` on an `ntf()` result rebuilds the array, as `generate_tensor`
+  does.
+- Requires the Python package at 2.2.1 or later.
 
 ### Known limits
 

@@ -49,12 +49,35 @@
 #'   \code{NA} entries, which are then excluded from the loss.
 #' @param sparsity_coeff Multiplier applied to the inverse Herfindahl index
 #'   when sparsifying the loadings. Larger values give sparser loadings.
+#' @param max_iter_int Maximum number of integration rounds (the
+#'   straightening loop).
+#' @param n_iter_mult Number of multiplicative updates applied in each
+#'   embedding step.
+#' @param use_fast_mult_rules Use the shared matrix estimate in the
+#'   multiplicative updates of the metascores and the mappings.
+#' @param update_embed Whether the factor matrix of the embedding space is
+#'   updated during integration.
+#' @param use_randomized_svd Use a randomized SVD in the \code{"nndsvd"}
+#'   initialization.
+#' @param shuffle Visit the components in a random order inside the solver,
+#'   redrawn at every sweep. The fit then depends on \code{random_state}
+#'   whatever \code{init} is: refit over several seeds to see how far a
+#'   solution depends on the order of its components.
+#' @param warn_convergence Warn when a fit stops at \code{max_iter} without
+#'   reaching \code{tol}. Off by default; compare \code{n_iter} with
+#'   \code{max_iter} to check a fit without it. No other warning is affected.
 #' @param verbose Verbosity of the backend: 0 is silent, 2 is most detailed.
 #'
+#' @details Outlier resistance (\code{robust} in \code{\link{ntf}}) is not
+#'   offered here: the backend does not apply it to ISM.
+#'
 #' @return An object of class \code{"ism"}: a list with elements
-#'   \code{metascores} (a matrix, rows by components), \code{loadings} (a list
-#'   of matrices, one per view, sites by components), \code{hhii} (the
-#'   effective number of loaded entries per component), \code{relative_error},
+#'   \code{metascores} (a matrix, rows by components), \code{factors} (the
+#'   shared-mode factors as a list, of length 1 today), \code{loadings} (a
+#'   list of matrices, one per view, sites by components), \code{hhii} (the
+#'   effective number of loaded entries per component), \code{H_embed},
+#'   \code{Q_embed} and \code{X_embed} (the loadings, the view loadings and
+#'   the embedded views in the embedding space), \code{relative_error},
 #'   \code{n_components} and \code{n_iter}.
 #'
 #' @references Fogel, P., Geissler, C. and Luta, G. enAInem: non-negative
@@ -83,7 +106,10 @@ ism <- function(X, n_components, n_embed = n_components,
                 init = c("nndsvd", "random"), B = NULL,
                 update = TRUE, H_mask = NULL, tol = 1e-6, max_iter = 200,
                 random_state = 0, force_all_finite = TRUE,
-                sparsity_coeff = 0.8, verbose = 0) {
+                sparsity_coeff = 0.8, max_iter_int = 20, n_iter_mult = 200,
+                use_fast_mult_rules = TRUE, update_embed = TRUE,
+                use_randomized_svd = FALSE, shuffle = FALSE,
+                warn_convergence = FALSE, verbose = 0) {
   require_backend()
   init <- match.arg(init)
   check_views(X)
@@ -121,6 +147,13 @@ ism <- function(X, n_components, n_embed = n_components,
     random_state   = as_py_int(random_state, "random_state"),
     force_all_finite = isTRUE(force_all_finite),
     sparsity_coeff = sparsity_coeff,
+    max_iter_int   = as_py_int(max_iter_int, "max_iter_int"),
+    n_iter_mult    = as_py_int(n_iter_mult, "n_iter_mult"),
+    use_fast_mult_rules = isTRUE(use_fast_mult_rules),
+    update_embed   = isTRUE(update_embed),
+    use_randomized_svd = isTRUE(use_randomized_svd),
+    shuffle        = isTRUE(shuffle),
+    warn_convergence = isTRUE(warn_convergence),
     verbose        = as_py_int(verbose, "verbose"),
     H_mask         = H_mask
   )
@@ -142,6 +175,9 @@ ism <- function(X, n_components, n_embed = n_components,
          loadings       = label_loadings(res$B[[2]], X),
          hhii           = stats::setNames(as.integer(res$HHIi),
                                           component_labels(k)),
+         H_embed        = res$H_embed,
+         Q_embed        = res$Q_embed,
+         X_embed        = res$X_embed,
          relative_error = as.numeric(res$relative_error),
          n_components   = k,
          n_iter         = as.integer(res$n_iter),

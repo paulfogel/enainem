@@ -16,13 +16,15 @@ from sklearn.utils import check_array, check_random_state
 from sklearn.utils.extmath import safe_sparse_dot
 
 from ._common import (
+    _factor_change,
+    _pin_scale,
+    _scale_anchor,
     EPSILON,
     ConvergenceWarning,
     norm,
-    _ensure_minimum,
     _generate_tensor,
 )
-from ._weighted import fit_weighted_coordinate_descent
+from ._weighted import _fit_weighted_coordinate_descent
 
 
 def _my_update_coordinate_descent(X, W, XHt, HHt, l1_reg, l2_reg, shuffle, random_state):
@@ -69,6 +71,7 @@ def _fit_coordinate_descent(
     max_iter: int,
     random_state: Union[int, None],
     verbose: int,
+    shuffle: bool = False,
 ) -> Tuple[list[NDArray], int, float]:
     """Compute Non-negative Tensor Factorization with fast HALS.
 
@@ -126,6 +129,10 @@ def _fit_coordinate_descent(
     verbose: int,  default=0
         The verbosity level.
 
+    shuffle: bool, default=False
+        Visit the components in a random order, redrawn at every sweep of
+        every mode, instead of in their fixed order.
+
     Returns
     -------
     B : List of NDAarrays
@@ -146,17 +153,14 @@ def _fit_coordinate_descent(
     factorizations" <10.1587/transfun.E92.A.708>`
     Cichocki, Andrzej, and P. H. A. N. Anh-Huy. IEICE transactions on fundamentals
     of electronics, communications and computer sciences 92.3: 708-721, 2009.
-     .. [2] :doi:`"The Target Polish: A New Approach to Outlier-Resistant Non-Negative
-     Matrix and Tensor Factorization" https://arxiv.org/abs/2507.10484`
-     Fogel, Paul, Geissler, Christophe, and Luta, George. arXiv, Computer Science,
-     Machine Learning.
     """
     n_dims = X.ndim
 
     if np.isnan(X).any():
         # Minimize over the observed entries rather than imputing.
-        return fit_weighted_coordinate_descent(
+        return _fit_weighted_coordinate_descent(
             X, B, update, l1_reg, l2_reg, tol, max_iter, random_state, verbose,
+            shuffle=shuffle,
         )
     
     #  so b arrays are in C order in memory
@@ -168,27 +172,33 @@ def _fit_coordinate_descent(
     avg = (np.nanmean(X) / n_components) ** (1 / X.ndim)
     
     for dim in range(n_dims-1):
-        temp = _ensure_minimum(np.mean(B[dim], axis=0), EPSILON) / avg
+        temp = np.maximum(np.mean(B[dim], axis=0), EPSILON) / avg
         B[dim] /= temp    
         B[-1] *= temp
     
     B[-1] *= np.mean(X) / max(np.mean(_generate_tensor(B)), EPSILON)
-    # Parameters required by sklearn update_coordinate_descent (but not used for now)
+    # Draws the order of the components at each sweep when shuffle is set.
     rng = check_random_state(random_state)
-    shuffle = False
 
     # Note: it is very important to ensure that all entries in B[dim].T @ B[dim] are >= EPSILON 
     # to prevent the situation where the dot product yields some zero entries in some dimension,
     # which would cancel the corresponding buffer entries due to chained multiplication.
 
     HHt_buffer = reduce(
-        lambda x, y: _ensure_minimum(x * y, EPSILON),
+        lambda x, y: np.maximum(x * y, EPSILON),
         [B[dim].T @ B[dim] for dim in range(n_dims)]
     )
     
 
+    # A penalty on some modes only is escaped through the scale of the others
+    # unless that scale is pinned, and the projected gradient then no longer
+    # vanishes at the solution, so the change of the factors is monitored.
+    anchor, free = _scale_anchor(l1_reg, l2_reg, update)
+
     for n_iter in range(1, max_iter+1):
         violation = 0
+        if anchor is not None:
+            B_prev = [b.copy() for b in B]
         for dim in range(n_dims):
             if update[dim]:
                 if n_dims > 2:
@@ -205,14 +215,18 @@ def _fit_coordinate_descent(
                         X_dim = X.T
                         XHt = safe_sparse_dot(X_dim, B[0])
 
-                HHt = HHt_buffer / _ensure_minimum(B[dim].T @ B[dim], EPSILON)
+                HHt = HHt_buffer / np.maximum(B[dim].T @ B[dim], EPSILON)
 
                 # HHt is copied if l2_reg[dim] != 0.0 since it may be modified by __update_coordinate_descent
                 HHt_copy = HHt.copy() if l2_reg[dim] != 0.0 else HHt
                 violation += _my_update_coordinate_descent(
                     X_dim, B[dim], XHt, HHt_copy, l1_reg[dim], l2_reg[dim], shuffle, rng
                 )
-                np.copyto(HHt_buffer, HHt * _ensure_minimum(B[dim].T @ B[dim], EPSILON))
+                np.copyto(HHt_buffer, HHt * np.maximum(B[dim].T @ B[dim], EPSILON))
+                if dim in free:
+                    # After the buffer is refreshed: the pair of rescalings
+                    # leaves the product of the Grams as it is.
+                    _pin_scale(B, dim, anchor, avg)
 
                 # Alternative update using unmodified sklearn update is possible but sub-optimal
                 # indices = [i for i in range(n_dims) if i != dim]
@@ -224,6 +238,8 @@ def _fit_coordinate_descent(
                 #     X_dim, B[dim], Ht, l1_reg[dim], l2_reg[dim], shuffle, rng
                 # )
 
+        if anchor is not None:
+            violation = _factor_change(B, B_prev)
         if n_iter == 1:
             violation_init = violation
 

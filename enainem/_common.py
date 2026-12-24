@@ -29,11 +29,6 @@ def custom_showwarning(message, category, filename, lineno, file=None, line=None
     print(f"{category.__name__}: {message}")
 
 
-def _ensure_minimum(matrix, epsilon):
-    matrix[matrix < epsilon] = epsilon
-    return matrix
-
-
 def _generate_tensor(
         B: list[NDArray]
     ) -> NDArray:
@@ -55,10 +50,37 @@ def _generate_tensor(
     return np.sum(result, axis=1).reshape(X_shape)
 
 
-def _nan_to_0(A: NDArray) -> NDArray:
-    """A copy of `A` with missing entries replaced by zero."""
-    out = A.copy()
-    out[np.isnan(out)] = 0
-    return out
+def _scale_anchor(l1_reg, l2_reg, update) -> Tuple:
+    """Where the scale of unpenalized modes goes when only some are penalized.
 
+    Returns ``(anchor, free)``: ``free`` holds the modes that are updated and
+    carry no penalty, ``anchor`` the penalized mode that takes their scale.
+    ``anchor`` is None when there is nothing to pin -- no penalty at all, or
+    one on every updated mode. See DECISIONS.md, "Partial penalties".
+    """
+    n_dims = len(update)
+    penalized = [l1_reg[d] != 0.0 or l2_reg[d] != 0.0 for d in range(n_dims)]
+    free = [d for d in range(n_dims) if update[d] and not penalized[d]]
+    paying = [d for d in range(n_dims) if update[d] and penalized[d]]
+    if not free or not paying:
+        return None, []
+    return paying[0], free
+
+
+def _pin_scale(B: list, dim: int, anchor: int, avg: float) -> None:
+    """Reset the columns of ``B[dim]`` to a fixed length, in place.
+
+    Each column is brought back to root mean square ``avg`` and ``B[anchor]``
+    takes the factor, so the reconstruction is unchanged. An all-zero column
+    is left alone.
+    """
+    c = np.linalg.norm(B[dim], axis=0) / (avg * np.sqrt(B[dim].shape[0]))
+    c[c < EPSILON] = 1.0
+    B[dim] /= c
+    B[anchor] *= c
+
+
+def _factor_change(B: list, B_prev: list) -> float:
+    """Total absolute change of the factors over one sweep."""
+    return float(sum(np.abs(b - p).sum() for b, p in zip(B, B_prev)))
 

@@ -150,3 +150,63 @@ test_that("factors is the shared-mode list, matching ntf()", {
   # loadings means per-view mappings here, and nothing else in the package
   expect_length(fit$loadings, 2L)
 })
+
+test_that("the integration settings reach the backend", {
+  skip_without_backend()
+  X <- make_views()
+  ref <- ism(X, n_components = 2)
+  # Fewer multiplicative updates per embedding step is a different fit.
+  short <- ism(X, n_components = 2, n_iter_mult = 50)
+  expect_false(isTRUE(all.equal(short$relative_error, ref$relative_error)))
+  expect_s3_class(ism(X, n_components = 2, max_iter_int = 5), "ism")
+  expect_s3_class(ism(X, n_components = 2, use_fast_mult_rules = FALSE), "ism")
+  expect_s3_class(ism(X, n_components = 2, update_embed = FALSE), "ism")
+  expect_s3_class(ism(X, n_components = 2, use_randomized_svd = TRUE), "ism")
+})
+
+test_that("the embedding is returned", {
+  skip_without_backend()
+  X <- make_views()
+  fit <- ism(X, n_components = 2)
+  expect_equal(dim(fit$H_embed), c(2L, 2L))
+  expect_equal(dim(fit$Q_embed), c(length(X), 2L))
+  expect_equal(dim(fit$X_embed), c(60L, 2L, length(X)))
+})
+
+test_that("the convergence warning is off unless asked for", {
+  skip_without_backend()
+  X <- make_views()
+  said <- function(...) reticulate::py_capture_output(
+    ism(X, n_components = 2, max_iter = 2, ...))
+  expect_no_match(said(), "Maximum number of iterations")
+  expect_match(said(warn_convergence = TRUE), "Maximum number of iterations")
+})
+
+test_that("NA crosses to the backend as a plain NaN", {
+  # R's NA is a signaling NaN; NumPy raises "invalid value" on arithmetic with
+  # one, where a quiet NaN passes silently. Same fit either way, so the wrapper
+  # converts and the backend stays quiet.
+  skip_without_backend()
+  X <- make_views()
+  set.seed(2)
+  X <- lapply(X, function(v) { v[sample(length(v), 20)] <- NA; v })
+  out <- reticulate::py_capture_output(
+    fit <- ism(X, n_components = 2, force_all_finite = FALSE))
+  expect_no_match(out, "RuntimeWarning")
+  expect_s3_class(fit, "ism")
+
+  M <- X[[1]]
+  out <- reticulate::py_capture_output(
+    ntf(M, n_components = 2, force_all_finite = FALSE, robust = TRUE))
+  expect_no_match(out, "RuntimeWarning")
+})
+
+test_that("shuffle reaches the inner fits of ism", {
+  skip_without_backend()
+  X <- make_views()
+  f <- function(...) ism(X, n_components = 2, ...)$metascores
+  expect_identical(f(random_state = 0), f(random_state = 7))
+  expect_identical(f(shuffle = TRUE, random_state = 3), f(shuffle = TRUE, random_state = 3))
+  expect_false(identical(f(shuffle = TRUE, random_state = 3), f(shuffle = TRUE, random_state = 4)))
+})
+

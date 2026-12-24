@@ -14,8 +14,8 @@ import numpy as np
 
 from pipeline import (SOLVER, contaminate, fit_robust, nrmse, score, synthetic)
 from enainem.core import _fit_coordinate_descent
-from enainem._polish import fit_polished_coordinate_descent
-from enainem._weighted import fit_weighted_coordinate_descent
+from enainem._polish import _fit_polished_coordinate_descent
+from enainem._weighted import _fit_weighted_coordinate_descent
 
 REPS, SHAPE, RANK = 20, (120, 25), 3
 
@@ -31,7 +31,7 @@ def lts(X, B0, trim, n_cstep=80, inner=5):
     keep = np.ones(X.shape, bool)
     h = int(round((1 - trim) * X.size))
     for _ in range(n_cstep):
-        B = fit_weighted_coordinate_descent(np.where(keep, X, np.nan), B,
+        B = _fit_weighted_coordinate_descent(np.where(keep, X, np.nan), B,
                                             max_iter=inner, **SOLVER)[0]
         R2 = (X - B[0] @ B[1].T) ** 2
         new = np.zeros(X.size, bool)
@@ -55,7 +55,7 @@ def main():
             rows.setdefault("plain", []).append(nrmse(X, B[0] @ B[1].T, ok))
 
             for loss in ("CIM", "Huber", "L21"):
-                B = fit_polished_coordinate_descent(
+                B = _fit_polished_coordinate_descent(
                     Xc, [b.copy() for b in B0], max_iter=600,
                     target_polish=loss, **SOLVER)[0]
                 rows.setdefault("polish " + loss, []).append(
@@ -66,7 +66,7 @@ def main():
                 rows.setdefault(f"LTS {int(trim*100)}%", []).append(
                     nrmse(X, B[0] @ B[1].T, ok))
 
-            B = fit_weighted_coordinate_descent(
+            B = _fit_weighted_coordinate_descent(
                 np.where(bad, np.nan, Xc), [b.copy() for b in B0],
                 max_iter=600, **SOLVER)[0]
             rows.setdefault("oracle mask", []).append(nrmse(X, B[0] @ B[1].T, ok))

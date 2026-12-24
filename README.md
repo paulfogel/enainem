@@ -98,6 +98,23 @@ start beat the default in 6 of 8 seeds, 0.235 against 0.253; the worst seed
 reached 0.419. The default is not the best optimum, but a single random fit is
 a gamble, so the value is in best-of-N rather than in one draw.
 
+### Order of the components
+
+The solver updates the components of a mode one after the other, in a fixed
+order, and the solution it reaches can depend on that order. `shuffle=True`
+visits them in a random order instead, redrawn at every sweep, as
+scikit-learn's NMF does under the same name. The starting point stays the
+data-driven one, so refitting over `random_state` then varies the order alone:
+
+```python
+fits = [EnAInem(n_components=4, shuffle=True, random_state=s).fit_transform(X)
+        for s in range(5)]
+```
+
+Components that come back whatever the order are the ones the data determines;
+those that change are the ones to be careful with. Off by default, where the
+fit is deterministic.
+
 
 ## Missing values
 
@@ -121,6 +138,32 @@ The implementation is a weighted variant of fast-HALS. Under a mask the normal e
 **ISM refuses a wholly missing view.** Scattered missingness is handled throughout. A row with *no* observed value in some view is rejected with an error naming the view and the rows, rather than fitted: the embedding step has no notion of a mask, so such a row would be driven to zero, the tensor would then read the zeros as measured, and that view's contribution would collapse — producing a fit worse than mean-filling while reporting a plausible error. A view that is wholly missing for an observation has nothing to contribute to it, so drop the rows or drop the view.
 
 NTF is more permissive: an entirely unobserved slice there leaves only that factor row undetermined, which is a warning rather than an error.
+
+## Regularization
+
+A matrix or tensor fit can be penalized mode by mode, to make chosen factors sparse or to shrink them. `alpha` takes one value per mode, between 0 and 1, and zero leaves a mode alone. `l1_ratio` sets the kind of penalty: 1, the default, is L1 and makes the penalized factors sparse; 0 is L2; between, a mix.
+
+```python
+# three-way tensor: sparse factor wanted on the first mode only
+res = EnAInem(n_components=3).fit_transform(X, alpha=[0.01, 0, 0])
+```
+
+The penalty on a mode is scaled by the product of the sizes of the other modes, as scikit-learn scales the penalty on W by the number of columns, so one value of `alpha` means the same strength on every mode whatever its size.
+
+**A penalty on some modes only holds.** A factorization has a free scale: shrink one factor, grow another, and the fit is unchanged. Left alone, that lets a penalized factor shrink until its penalty costs nothing. When only some modes are penalized, the columns of the others are therefore held at a fixed length, and the fit stops on the change of its factors rather than on the projected gradient. Nothing changes for a fit without `alpha`.
+
+`alpha` is a tuning constant and has to be scanned. On a 30 x 20 x 10 tensor of rank 3 whose first factor has 53 zeros among 90 entries, with L1 on that mode alone:
+
+| `alpha` | relative error | zeros found | of which true |
+|---|---|---|---|
+| 0 | 0.0030 | 1 | 1 |
+| 0.003 | 0.0032 | 13 | 13 |
+| 0.01 | 0.0040 | 53 | 53 |
+| 0.03 | 0.0068 | 53 | 53 |
+| 0.1 | 0.0200 | 54 | 53 |
+| 0.3 | 0.0512 | 61 | 53 |
+
+Missing values and `robust=True` can be combined with a penalty. A penalty on every mode is well posed but converges slowly, so allow more iterations. `alpha` has no effect on ISM. The measurement is `experiments/regularization/partial_penalty.py`, and the reasoning is under "Partial penalties" in `experiments/robust_polish/DECISIONS.md`.
 
 ## Restricting view mappings
 
@@ -234,17 +277,24 @@ conventions.
 | `res["hhii"]` | `fit$hhii` |
 | `res["relative_error"]` | `fit$relative_error` |
 | `res["n_iter"]` | `fit$n_iter` |
+| `res["violation"]` | `fit$violation` |
+| `model.outliers_`, `model.used_` | `fit$outliers`, `fit$used` |
+| `model.generate_tensor(res["factors"])` | `fitted(fit)` |
 
 There is no `fit$B` in R: the R interface never had the unnamed form.
 
-It provides `ntf()` and `ism()`, carries dimnames through to the results, and
-exposes missing values through `force_all_finite` and multi-start through
-`init`. Both functions have full help pages, so `?ntf`, `?ism` and
+It provides `ntf()` and `ism()` and carries dimnames through to the results.
+From R package 2.2.0 the two functions take the same arguments as `EnAInem`
+and `fit_transform`, under the same names, `robust=True` included; the three
+exceptions are listed in [`r-package/README.md`](r-package/README.md). Both
+functions have full help pages, so `?ntf`, `?ism` and
 `help(package = "enainem")` document every argument offline once the package
-is installed. See [`r-package/README.md`](r-package/README.md).
+is installed.
 
-The R package is versioned separately (currently 0.1.0) and is not yet on
-CRAN, which is why it installs from GitHub rather than with
+The R package carries the version of the Python package it goes with: R x.y
+works with Python x.y, and the third number is free on each side, so that
+either can ship a fix alone. It is currently 2.2.0, for Python 2.2.x, and is
+not yet on CRAN, which is why it installs from GitHub rather than with
 `install.packages()`.
 
 

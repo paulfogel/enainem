@@ -19,6 +19,13 @@ ism(
   random_state = 0,
   force_all_finite = TRUE,
   sparsity_coeff = 0.8,
+  max_iter_int = 20,
+  n_iter_mult = 200,
+  use_fast_mult_rules = TRUE,
+  update_embed = TRUE,
+  use_randomized_svd = FALSE,
+  shuffle = FALSE,
+  warn_convergence = FALSE,
   verbose = 0
 )
 
@@ -83,6 +90,30 @@ effect with \code{init = "random"}.}
 \item{sparsity_coeff}{Multiplier applied to the inverse Herfindahl index
 when sparsifying the loadings. Larger values give sparser loadings.}
 
+\item{max_iter_int}{Maximum number of integration rounds (the
+straightening loop).}
+
+\item{n_iter_mult}{Number of multiplicative updates applied in each
+embedding step.}
+
+\item{use_fast_mult_rules}{Use the shared matrix estimate in the
+multiplicative updates of the metascores and the mappings.}
+
+\item{update_embed}{Whether the factor matrix of the embedding space is
+updated during integration.}
+
+\item{use_randomized_svd}{Use a randomized SVD in the \code{"nndsvd"}
+initialization.}
+
+\item{shuffle}{Visit the components in a random order inside the solver,
+redrawn at every sweep. The fit then depends on \code{random_state}
+whatever \code{init} is: refit over several seeds to see how far a
+solution depends on the order of its components.}
+
+\item{warn_convergence}{Warn when a fit stops at \code{max_iter} without
+reaching \code{tol}. Off by default; compare \code{n_iter} with
+\code{max_iter} to check a fit without it. No other warning is affected.}
+
 \item{verbose}{Verbosity of the backend: 0 is silent, 2 is most detailed.}
 
 \item{x}{An object of class \code{"ism"}.}
@@ -93,9 +124,12 @@ when sparsifying the loadings. Larger values give sparser loadings.}
 }
 \value{
 An object of class \code{"ism"}: a list with elements
-  \code{metascores} (a matrix, rows by components), \code{loadings} (a list
-  of matrices, one per view, sites by components), \code{hhii} (the
-  effective number of loaded entries per component), \code{relative_error},
+  \code{metascores} (a matrix, rows by components), \code{factors} (the
+  shared-mode factors as a list, of length 1 today), \code{loadings} (a
+  list of matrices, one per view, sites by components), \code{hhii} (the
+  effective number of loaded entries per component), \code{H_embed},
+  \code{Q_embed} and \code{X_embed} (the loadings, the view loadings and
+  the embedded views in the embedding space), \code{relative_error},
   \code{n_components} and \code{n_iter}.
 }
 \description{
@@ -103,6 +137,10 @@ Factorizes several non-negative views that share their first mode into one
 set of metascores, common to all views, and one loading matrix per view.
 Structure shared between the views is carried by the metascores; structure
 specific to a view is carried by that view's loadings.
+}
+\details{
+Outlier resistance (\code{robust} in \code{\link{ntf}}) is not
+  offered here: the backend does not apply it to ISM.
 }
 \section{Methods (by generic)}{
 \itemize{

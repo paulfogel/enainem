@@ -73,3 +73,158 @@ test_that("nndsvd ignores the seed and random does not", {
   expect_false(isTRUE(all.equal(err(init = "random", random_state = 0),
                                 err(init = "random", random_state = 999))))
 })
+
+# ---------------------------------------------------------------------------
+# Parity with the Python estimator: the arguments below exist on EnAInem and
+# are passed through unchanged.
+
+make_matrix <- function(n = 120, p = 25, k = 3, seed = 5) {
+  set.seed(seed)
+  X <- matrix(rexp(n * k), n, k) %*% t(matrix(rexp(p * k), p, k))
+  X <- X + matrix(runif(length(X)), nrow(X)) * 0.02 * mean(X)
+  dimnames(X) <- list(paste0("r", seq_len(n)), paste0("c", seq_len(p)))
+  X
+}
+
+test_that("robust finds planted outliers and reports them", {
+  skip_without_backend()
+  X <- make_matrix()
+  set.seed(11)
+  bad <- sample(length(X), 40)
+  Xc <- X
+  Xc[bad] <- 12 * max(X)
+
+  fit <- ntf(Xc, n_components = 3, robust = TRUE)
+  expect_true(is.logical(fit$outliers))
+  expect_equal(dim(fit$outliers), dim(X))
+  expect_equal(dimnames(fit$outliers), dimnames(X))
+  expect_true(all(fit$outliers[bad]))
+  expect_equal(fit$used, !fit$outliers)
+
+  # Scored on the entries that were never corrupted, the robust fit is far
+  # closer than the plain one, which is the point of the flag.
+  honest <- setdiff(seq_along(X), bad)
+  err <- function(f) sqrt(mean((X[honest] - fitted(f)[honest])^2)) / sd(X[honest])
+  expect_lt(err(fit), 0.05)
+  expect_gt(err(ntf(Xc, n_components = 3)), 10 * err(fit))
+})
+
+test_that("robust arguments reach the backend", {
+  skip_without_backend()
+  X <- make_matrix()
+  loose  <- ntf(X, n_components = 3, robust = TRUE)
+  strict <- ntf(X, n_components = 3, robust = TRUE, target_polish_tau = 0.2)
+  expect_gt(sum(strict$outliers), sum(loose$outliers))
+  expect_s3_class(ntf(X, n_components = 3, robust = TRUE, n_restarts = 2), "ntf")
+})
+
+test_that("robust is refused on a tensor and ignores B", {
+  skip_without_backend()
+  X3 <- array(rexp(20 * 6 * 4), dim = c(20, 6, 4))
+  expect_error(ntf(X3, n_components = 2, robust = TRUE), "matrices only")
+  X <- make_matrix()
+  B <- list(matrix(1, nrow(X), 3), matrix(1, ncol(X), 3))
+  expect_warning(ntf(X, n_components = 3, robust = TRUE, B = B), "ignored")
+})
+
+test_that("a supplied B is the starting point, and update holds a mode fixed", {
+  skip_without_backend()
+  set.seed(8)
+  X <- array(rexp(30 * 6 * 4), dim = c(30, 6, 4))
+  ref <- ntf(X, n_components = 2)
+
+  again <- ntf(X, n_components = 2, B = ref$factors)
+  expect_equal(again$relative_error, ref$relative_error, tolerance = 1e-4)
+
+  set.seed(9)
+  B <- list(matrix(runif(30 * 2), 30, 2), NULL, NULL)
+  held <- ntf(X, n_components = 2, B = B, update = c(FALSE, TRUE, TRUE))
+  # Held up to scale: the backend renormalizes columns across modes, so the
+  # directions of a fixed factor are kept and its column norms are not.
+  unit <- function(m) sweep(m, 2, sqrt(colSums(m^2)), "/")
+  expect_equal(unit(unname(held$factors[[1]])), unit(B[[1]]))
+
+  expect_error(ntf(X, n_components = 2, B = list(B[[1]])), "one matrix per mode")
+  expect_error(ntf(X, n_components = 2, update = c(TRUE, FALSE)), "one value per mode")
+})
+
+test_that("dim_order is a permutation of the modes, counted from 1", {
+  skip_without_backend()
+  set.seed(8)
+  X <- array(rexp(30 * 6 * 4), dim = c(30, 6, 4))
+  fit <- ntf(X, n_components = 2, dim_order = c(3, 1, 2))
+  expect_equal(vapply(fit$factors, nrow, integer(1)),
+               c(mode1 = 30L, mode2 = 6L, mode3 = 4L))
+  expect_error(ntf(X, n_components = 2, dim_order = c(0, 1, 2)), "permutation")
+  expect_s3_class(ntf(X, n_components = 2, use_randomized_svd = TRUE), "ntf")
+})
+
+test_that("fitted rebuilds the array with its dimnames", {
+  skip_without_backend()
+  set.seed(1)
+  X <- array(rexp(10 * 3 * 2), dim = c(10, 3, 2),
+             dimnames = list(subject = paste0("s", 1:10),
+                             marker  = c("a", "b", "c"),
+                             visit   = c("v1", "v2")))
+  fit <- ntf(X, n_components = 2)
+  Xhat <- fitted(fit)
+  expect_equal(dim(Xhat), dim(X))
+  expect_equal(dimnames(Xhat), dimnames(X))
+  # The backend defines relative error as this ratio of norms.
+  expect_equal(sqrt(sum((X - Xhat)^2)) / sqrt(sum(X^2)), fit$relative_error,
+               tolerance = 1e-6)
+  expect_true(is.numeric(fit$violation) && length(fit$violation) == 1L)
+})
+
+test_that("the convergence warning is off unless asked for", {
+  skip_without_backend()
+  set.seed(8)
+  X <- array(rexp(30 * 6 * 4), dim = c(30, 6, 4))
+  # Two iterations cannot converge, so the warning is due in both fits. The
+  # backend prints its warnings, so they are read from its output.
+  said <- function(...) reticulate::py_capture_output(
+    ntf(X, n_components = 2, max_iter = 2, ...))
+  expect_no_match(said(), "Maximum number of iterations")
+  expect_match(said(warn_convergence = TRUE), "Maximum number of iterations")
+})
+
+test_that("a penalty on one mode makes that factor sparse, and holds", {
+  skip_without_backend()
+  set.seed(3)
+  A <- matrix(rexp(30 * 3), 30, 3) * (matrix(runif(30 * 3), 30, 3) < 0.4)
+  Bm <- matrix(rexp(20 * 3), 20, 3)
+  C <- matrix(rexp(10 * 3), 10, 3)
+  X <- array(0, c(30, 20, 10))
+  for (r in 1:3) X <- X + outer(outer(A[, r], Bm[, r]), C[, r])
+  X <- X + 0.02 * mean(X) * array(runif(length(X)), dim(X))
+
+  plain  <- ntf(X, n_components = 3)
+  sparse <- ntf(X, n_components = 3, alpha = c(0.01, 0, 0))
+  zeros <- function(f) sum(f$factors[[1]] < 1e-12)
+  expect_gt(zeros(sparse), zeros(plain) + 20)
+  expect_lt(sparse$relative_error, 0.02)
+
+  # The penalty does not fade when the fit is run for much longer.
+  long <- ntf(X, n_components = 3, alpha = c(0.01, 0, 0), tol = 0, max_iter = 3000)
+  expect_equal(zeros(long), zeros(sparse))
+
+  # l1_ratio = 0 is a ridge penalty: it shrinks, and the fit pays for it.
+  ridge <- ntf(X, n_components = 3, alpha = c(0.5, 0.5, 0.5), l1_ratio = 0)
+  expect_gt(ridge$relative_error, plain$relative_error)
+
+  expect_error(ntf(X, n_components = 3, alpha = c(0.1, 0.1)), "per mode")
+  expect_error(ntf(X, n_components = 3, alpha = c(2, 0, 0)), "between 0 and 1")
+})
+
+test_that("shuffle makes the fit depend on the seed, reproducibly", {
+  skip_without_backend()
+  set.seed(8)
+  X <- array(rexp(30 * 12 * 8), dim = c(30, 12, 8))
+  f <- function(...) ntf(X, n_components = 4, ...)$factors[[1]]
+  # Off, the default initialization leaves nothing to the seed.
+  expect_identical(f(random_state = 0), f(random_state = 7))
+  # On, the same seed repeats and another seed differs.
+  expect_identical(f(shuffle = TRUE, random_state = 3), f(shuffle = TRUE, random_state = 3))
+  expect_false(identical(f(shuffle = TRUE, random_state = 3), f(shuffle = TRUE, random_state = 4)))
+})
+

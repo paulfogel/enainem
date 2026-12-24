@@ -3,20 +3,34 @@
 \name{ntf}
 \alias{ntf}
 \alias{print.ntf}
+\alias{fitted.ntf}
 \title{Non-negative tensor factorization}
 \usage{
 ntf(
   X,
   n_components,
   init = c("nndsvd", "random"),
+  B = NULL,
+  update = NULL,
+  alpha = NULL,
+  l1_ratio = 1,
   tol = 1e-06,
   max_iter = 200,
   random_state = 0,
   force_all_finite = TRUE,
+  robust = FALSE,
+  target_polish_tau = 0.01,
+  n_restarts = 1,
+  use_randomized_svd = FALSE,
+  dim_order = NULL,
+  shuffle = FALSE,
+  warn_convergence = FALSE,
   verbose = 0
 )
 
 \method{print}{ntf}(x, ...)
+
+\method{fitted}{ntf}(object, ...)
 }
 \arguments{
 \item{X}{A numeric, non-negative array or matrix. Missing values are
@@ -30,25 +44,80 @@ Dimnames, where present, label the corresponding loading matrix.}
 starting point from a truncated SVD of the data; it is deterministic, so
 \code{random_state} has no effect on it. \code{"random"} starts from
 random values instead, which is what makes a multi-start search possible:
-refit with several values of \code{random_state} and keep the best.}
+refit with several values of \code{random_state} and keep the best.
+Ignored when \code{B} is supplied, and without effect under
+\code{robust = TRUE}.}
+
+\item{B}{Optional starting point: a list with one matrix per mode of
+\code{X}, each with as many rows as that mode has levels and
+\code{n_components} columns. An element may be \code{NULL}, in which case
+that mode starts from a constant. Ignored, with a warning, under
+\code{robust = TRUE}.}
+
+\item{update}{Logical vector, one value per mode: whether that mode's
+factor matrix is updated during the fit. \code{FALSE} holds a supplied
+matrix fixed up to the scale of its columns, which the backend
+renormalizes across modes. The default updates every mode.}
+
+\item{alpha}{Regularization strength, one value per mode, each between 0
+and 1; zero leaves a mode unpenalized. The penalty on a mode is scaled by
+the product of the sizes of the other modes, so one value means the same
+strength on every mode. When only some modes are penalized, the columns
+of the others are held at a fixed length, which is what makes the
+penalty hold.}
+
+\item{l1_ratio}{Mix of the penalty, between 0 and 1: 1 is L1, which makes
+the penalized factors sparse; 0 is L2; between, a combination.}
 
 \item{tol}{Convergence tolerance on the scaled projected-gradient violation.}
 
 \item{max_iter}{Maximum iterations of the coordinate-descent fit.}
 
-\item{random_state}{Seed for the random parts of the fit. Only has an effect
-with \code{init = "random"}.}
+\item{random_state}{Seed for the random parts of the fit. Has an effect
+with \code{init = "random"}, and always under \code{robust = TRUE}.}
 
 \item{force_all_finite}{Reject missing values. Set to \code{FALSE} to allow
 \code{NA} entries, which are then excluded from the loss. An entry of a
 mode with no observed value at all leaves that row of its loading matrix
 undetermined, and the backend warns.}
 
+\item{robust}{Fit without the outliers (Target Polish). Outlying entries
+are detected, masked, and the factors come from a refit on the entries
+that remain; \code{outliers} in the result marks the rejected entries.
+Matrices only. Not a free default: on data with no outliers it still
+removes entries and costs accuracy.}
+
+\item{target_polish_tau}{Weight below which an entry is treated as an
+outlier, used only under \code{robust = TRUE}. Raise it towards 0.05 for
+a sparse matrix whose corruption fills whole rows or columns.}
+
+\item{n_restarts}{Number of refits under \code{robust = TRUE}, the one that
+fits the kept entries best being returned.}
+
+\item{use_randomized_svd}{Use a randomized SVD in the \code{"nndsvd"}
+initialization.}
+
+\item{dim_order}{Order in which the modes are taken by the \code{"nndsvd"}
+initialization, as a permutation of \code{1:length(dim(X))}. By default
+modes are taken by decreasing size. The factors are returned in the order
+of the modes of \code{X} whatever this is.}
+
+\item{shuffle}{Visit the components in a random order inside the solver,
+redrawn at every sweep. The fit then depends on \code{random_state}
+whatever \code{init} is: refit over several seeds to see how far a
+solution depends on the order of its components.}
+
+\item{warn_convergence}{Warn when a fit stops at \code{max_iter} without
+reaching \code{tol}. Off by default; compare \code{n_iter} with
+\code{max_iter} to check a fit without it. No other warning is affected.}
+
 \item{verbose}{Verbosity of the backend: 0 is silent, 2 is most detailed.}
 
 \item{x}{An object of class \code{"ntf"}.}
 
 \item{...}{Ignored.}
+
+\item{object}{An object of class \code{"ntf"}.}
 }
 \value{
 An object of class \code{"ntf"}: a list with elements
@@ -57,7 +126,12 @@ An object of class \code{"ntf"}: a list with elements
   named \code{factors} here so that \code{loadings} means one thing
   across this package -- the per-view mappings returned by
   \code{\link{ism}}),
-  \code{relative_error}, \code{n_components} and \code{n_iter}.
+  \code{relative_error}, \code{violation} (the stopping criterion at
+  convergence), \code{n_components} and \code{n_iter}. Under
+  \code{robust = TRUE} it also holds \code{outliers} and \code{used},
+  logical matrices shaped like \code{X} marking the entries the fit
+  rejected and kept, and \code{relative_error} is computed over the kept
+  entries.
 }
 \description{
 Factorizes a single non-negative array of any order into one loading matrix
@@ -68,6 +142,9 @@ views sharing a mode, see \code{\link{ism}}.
 \itemize{
 \item \code{print(ntf)}: Print a short summary of the fit.
 
+\item \code{fitted(ntf)}: Reconstruct the array from the factors, as the backend's
+\code{generate_tensor} does. Dimnames of the input are restored.
+
 }}
 \examples{
 if (enainem_available()) {
@@ -75,6 +152,7 @@ if (enainem_available()) {
   X <- array(rexp(20 * 6 * 4), dim = c(20, 6, 4))
   fit <- ntf(X, n_components = 2, random_state = 2)
   fit
+  dim(fitted(fit))
 }
 }
 \seealso{

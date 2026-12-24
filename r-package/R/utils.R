@@ -51,7 +51,15 @@ check_views <- function(X) {
 ## and each matrix's dimnames are dropped on conversion anyway. Both are
 ## reattached to the results afterwards.
 as_view_list <- function(X) {
-  lapply(unname(X), function(v) unname(as.matrix(v)))
+  lapply(unname(X), function(v) na_to_nan(unname(as.matrix(v))))
+}
+
+## R's NA is a signaling NaN, and NumPy raises "invalid value encountered" on
+## arithmetic with one; a quiet NaN passes silently. The backend treats both as
+## missing and returns the same fit, so NA is rewritten as NaN on the way in.
+na_to_nan <- function(x) {
+  if (anyNA(x)) x[is.na(x)] <- NaN
+  x
 }
 
 view_labels <- function(X) {
@@ -77,3 +85,62 @@ label_metascores <- function(B, X) {
   dimnames(B) <- list(rownames(X[[1]]), component_labels(ncol(B)))
   B
 }
+
+## A starting point for ntf(): one matrix per mode, NULL allowed for a mode.
+## Each matrix crosses over in C order: R stores column-major, and the backend
+## coerces a supplied B to row-major only on the ISM path.
+as_factor_list <- function(B, dims, k) {
+  if (is.null(B)) return(NULL)
+  if (!is.list(B) || length(B) != length(dims)) {
+    stop("`B` must be a list with one matrix per mode of `X` (",
+         length(dims), ").", call. = FALSE)
+  }
+  lapply(seq_along(dims), function(d) {
+    b <- B[[d]]
+    if (is.null(b)) return(NULL)
+    b <- unname(as.matrix(b))
+    if (!is.numeric(b) || !identical(dim(b), c(dims[d], k))) {
+      stop("`B[[", d, "]]` must be a numeric matrix, ", dims[d], " by ", k,
+           ".", call. = FALSE)
+    }
+    if (any(b < 0)) stop("`B` must be non-negative.", call. = FALSE)
+    reticulate::np_array(b, order = "C")
+  })
+}
+
+## One logical per mode, as a Python list of bool; NULL passes through.
+as_py_flags <- function(x, n, what) {
+  if (is.null(x)) return(NULL)
+  if (!is.logical(x) || length(x) != n || anyNA(x)) {
+    stop("`", what, "` must be a logical vector with one value per mode of ",
+         "`X` (", n, ").", call. = FALSE)
+  }
+  as.list(x)
+}
+
+## A permutation of the modes, 1-based in R and 0-based in the backend.
+as_py_perm <- function(x, n, what) {
+  if (is.null(x)) return(NULL)
+  if (!is.numeric(x) || length(x) != n || !setequal(x, seq_len(n))) {
+    stop("`", what, "` must be a permutation of 1:", n, ".", call. = FALSE)
+  }
+  as.list(as.integer(x) - 1L)
+}
+
+## Give a backend array the shape and dimnames of the input it mirrors.
+label_like <- function(a, X) {
+  a <- array(a, dim = dim(X))
+  dimnames(a) <- dimnames(X)
+  a
+}
+
+## One regularization strength per mode, as a Python list of float.
+as_py_alpha <- function(x, n) {
+  if (is.null(x)) return(NULL)
+  if (!is.numeric(x) || length(x) != n || anyNA(x) || any(x < 0 | x > 1)) {
+    stop("`alpha` must hold one value between 0 and 1 per mode of `X` (",
+         n, ").", call. = FALSE)
+  }
+  as.list(as.numeric(x))
+}
+

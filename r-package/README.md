@@ -17,14 +17,14 @@ library(enainem)
 install_enainem()      # installs the Python module, once
 ```
 
-`install_enainem()` writes to your filesystem, so it is never run automatically. It installs `enainem` (>= 2.0.1) from PyPI into the Python environment [reticulate](https://rstudio.github.io/reticulate/) manages.
+`install_enainem()` writes to your filesystem, so it is never run automatically. It installs `enainem` (>= 2.2.1) from PyPI into the Python environment [reticulate](https://rstudio.github.io/reticulate/) manages.
 
 If `enainem` is already installed for some Python on your machine, you can skip the second step: the package searches the interpreters on your `PATH` and binds to the first that has it. To see what it chose:
 
 ```r
 enainem_backend()
 #> $python  [1] "/usr/local/bin/python3"
-#> $version [1] "2.0.1"
+#> $version [1] "2.2.1"
 
 enainem_available()
 #> [1] TRUE
@@ -54,7 +54,7 @@ library(enainem)
 X <- array(rexp(20 * 6 * 4), dim = c(20, 6, 4))
 fit <- ntf(X, n_components = 2)
 fit
-str(fit$loadings)      # one matrix per mode
+str(fit$factors)       # one matrix per mode
 
 # Two views sharing their rows
 shared <- matrix(rexp(60 * 2), 60, 2)
@@ -85,6 +85,46 @@ fit <- ntf(X, n_components = 2, force_all_finite = FALSE)
 
 For `ism()`, scattered missing values are handled throughout. A row with *no* observed value in some view is refused with an error naming the view: a view that is wholly missing for an observation has nothing to contribute to it, so dropping the row or the view is the honest fix.
 
+## Outlier resistance
+
+`ntf()` on a matrix can fit without the outliers (Target Polish). Outlying
+entries are detected, masked, and the factors come from a refit on the entries
+that remain.
+
+```r
+fit <- ntf(X, n_components = 3, robust = TRUE)
+fit
+which(fit$outliers, arr.ind = TRUE)   # the entries that were rejected
+```
+
+`fit$outliers` and `fit$used` are logical matrices shaped like `X`, and
+`fit$relative_error` is computed over the kept entries. `target_polish_tau`
+sets the detection threshold and `n_restarts` the number of refits. The flag
+is not a free default: on data with no outliers it still removes entries and
+costs accuracy, so look at `fit$outliers` before trusting a fit. It is
+available for matrices only, and not for `ism()`. The main README describes
+its limits.
+
+## Regularization
+
+`ntf()` can penalize the factors mode by mode. `alpha` takes one value per mode, between 0 and 1, zero leaving a mode alone; `l1_ratio = 1`, the default, gives an L1 penalty, which makes the penalized factors sparse, and `l1_ratio = 0` an L2 penalty.
+
+```r
+# sparse factor wanted on the first mode only
+fit <- ntf(X, n_components = 3, alpha = c(0.01, 0, 0))
+colSums(fit$factors[[1]] == 0)
+```
+
+A penalty on some modes only is supported and holds: the backend keeps the columns of the unpenalized factors at a fixed length, without which the penalty would fade as the fit iterates. `alpha` is a tuning constant to scan; the main README shows what a scan looks like. Not available for `ism()`.
+
+## Warnings from the backend
+
+A fit that stops at `max_iter` without reaching `tol` is not reported by
+default, because one `ism()` fit runs many inner fits that stop there by
+design. Pass `warn_convergence = TRUE` to either function to be told, or
+compare `fit$n_iter` with `max_iter`. The backend prints its warnings as plain
+lines of output; they are not R warnings.
+
 ## Coming from the Python package
 
 The R interface returns a named list, and names the factors rather than
@@ -99,9 +139,25 @@ names, so the two read alike.
 | `res["hhii"]` | `fit$hhii` |
 | `res["relative_error"]` | `fit$relative_error` |
 | `res["n_iter"]` | `fit$n_iter` |
+| `res["violation"]` | `fit$violation` (`ntf()` only) |
+| `res["H_embed"]`, `res["Q_embed"]`, `res["X_embed"]` | `fit$H_embed`, `fit$Q_embed`, `fit$X_embed` (`ism()` only) |
+| `model.outliers_`, `model.used_` | `fit$outliers`, `fit$used` (robust fits) |
+| `model.generate_tensor(res["factors"])` | `fitted(fit)` (`ntf()` only) |
 | `res["B"][0]`, `res["B"][1]` | no equivalent; use the names above |
 
 `loadings` means one thing throughout: the per-view mappings `ism()` returns. The mode factor matrices of `ntf()` are `factors`, which the PARAFAC literature often calls loadings -- named apart here so the two functions can be read side by side.
+
+The arguments carry the same names as in Python. Those of the `EnAInem`
+constructor and those of `fit_transform` (`B`, `update`) are all arguments of
+the one R function. Three things to know:
+
+- `dim_order` is counted from 1 in R, as R counts dimensions, and is an
+  argument of `ntf()` only: the backend rejects it for a multi-view fit.
+- `robust`, `target_polish_tau` and `n_restarts` are arguments of `ntf()`
+  only. The backend does not apply outlier resistance to ISM.
+- `alpha` and `l1_ratio`, the regularization arguments of `fit_transform`,
+  are arguments of `ntf()` only. The backend ignores them for a multi-view
+  fit.
 
 Porting a script from Python, `fit$B` is the one that catches people out:
 there is no such element here, and `fit$B[[1]]` returns `NULL` rather than an
@@ -112,7 +168,7 @@ error. R also labels the results from the input dimnames, so
 
 Fits are deterministic by default. The initialization is built from the data rather than drawn at random, and the backend gives its internal SVD a fixed seed, so changing `random_state` does not change the result.
 
-That matters for stability analysis: reseeding alone will not explore alternative solutions. Three things will.
+That matters for stability analysis: reseeding alone will not explore alternative solutions. Four things will: `init = "random"`, a supplied `B`, resampling the rows, and `shuffle = TRUE`, which keeps the starting point and varies the order in which the solver visits the components.
 
 ```r
 fit <- ism(X, n_components = 3, init = "random", random_state = 7)
@@ -123,6 +179,8 @@ fit <- ism(X, n_components = 3, init = "random", random_state = 7)
 ## Relationship to the Python package
 
 This package is a thin wrapper. It converts R arrays to the layout the backend expects, coerces integer arguments, attaches dimnames to the results, and provides `print` and `summary` methods. All the numerical work happens in Python.
+
+The two carry the same first two version numbers: R x.y works with Python x.y, and the third number is free on each side. If the Python module is older than the R package needs, the first call says so and points to `install_enainem()`.
 
 Both live in this repository, so a numerical problem and an R-level one go to the same issue tracker; say which side you are on and the version of each.
 

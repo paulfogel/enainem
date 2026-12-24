@@ -61,7 +61,13 @@ from typing import Tuple, Union
 import numpy as np
 from numpy.typing import NDArray
 
-from ._common import EPSILON, _ensure_minimum, _generate_tensor
+from ._common import (
+    EPSILON,
+    _factor_change,
+    _generate_tensor,
+    _pin_scale,
+    _scale_anchor,
+)
 from sklearn.utils.validation import check_random_state
 
 # Above this fraction of missing entries the `sparse` correction stops being
@@ -87,7 +93,7 @@ def _others_khatri_rao(B: list, dim: int) -> NDArray:
     return rest[0] if len(rest) == 1 else reduce(khatri_rao, rest)
 
 
-def fit_weighted_coordinate_descent(
+def _fit_weighted_coordinate_descent(
     X: NDArray,
     B: list[NDArray],
     update: list[bool],
@@ -97,6 +103,7 @@ def fit_weighted_coordinate_descent(
     max_iter: int,
     random_state: Union[int, None],
     verbose: int,
+    shuffle: bool = False,
 ) -> Tuple[list[NDArray], int, float, float]:
     """Fast-HALS on the observed entries of `X`.
 
@@ -128,7 +135,6 @@ def fit_weighted_coordinate_descent(
     n_components = B[0].shape[1]
     B = [np.ascontiguousarray(b, dtype=np.float64) for b in B]
     rng = check_random_state(random_state)
-    shuffle = False
 
     observed = ~np.isnan(X)
     M = observed.astype(np.float64)
@@ -145,7 +151,7 @@ def fit_weighted_coordinate_descent(
     # over observed entries only.
     avg = (np.nanmean(X) / n_components) ** (1 / n_dims)
     for dim in range(n_dims - 1):
-        temp = _ensure_minimum(np.mean(B[dim], axis=0), EPSILON) / avg
+        temp = np.maximum(np.mean(B[dim], axis=0), EPSILON) / avg
         B[dim] /= temp
         B[-1] *= temp
     B[-1] *= np.nanmean(X) / max(np.mean(_generate_tensor(B)), EPSILON)
@@ -174,8 +180,14 @@ def fit_weighted_coordinate_descent(
     violation_init = None
     scaled_violation = 0.0
 
+    # Scale pinned on unpenalized modes when only some are penalized, as in
+    # _fit_coordinate_descent.
+    anchor, free = _scale_anchor(l1_reg, l2_reg, update)
+
     for n_iter in range(1, max_iter + 1):
         violation = 0.0
+        if anchor is not None:
+            B_prev = [b.copy() for b in B]
         for dim in range(n_dims):
             if not update[dim]:
                 continue
@@ -245,6 +257,11 @@ def fit_weighted_coordinate_descent(
                         R -= buf
                         B[dim][:, r] = b_new
 
+            if dim in free:
+                _pin_scale(B, dim, anchor, avg)
+
+        if anchor is not None:
+            violation = _factor_change(B, B_prev)
         if n_iter == 1:
             violation_init = violation
             if violation_init == 0:
