@@ -6,10 +6,10 @@ holds the experiments and their per-cell results; this file holds the
 decisions. The source itself carries only what a reader needs in the moment
 and points here.
 
-Figures come from synthetic matrices (120 x 25 unless stated) and from the PMC
-study used in the AIH paper: 4893 conditions x 111 cancer sites across two
-views, 90.7% and 91.0% zero, 49,620 nonzero entries. The PMC notebook builds
-4894 rows, one of them all zero, so counts on PMC differ by a few entries
+Figures come from synthetic matrices (120 x 25 unless stated) and from one
+real sparse dataset, referred to below as PMC: 4893 rows x 111 columns across
+two views, 90.7% and 91.0% zero, 49,620 nonzero entries. It can also be built
+with 4894 rows, one of them all zero, so counts on PMC differ by a few entries
 according to which matrix was used; each figure below says which.
 
 ## At a glance
@@ -272,7 +272,7 @@ Dropping `_update_cdnmf_fast` for the pure-NumPy solver in `_weighted.py` --
 which would remove four reaches into scikit-learn internals -- was measured and
 rejected. The kernel is faster (1.13x at 4894 x 111 rank 10, up to 2.8x on
 small problems), and routing the ISM workflow through the NumPy path changed a
-published figure; see the third open question.
+reference figure; see the third open question.
 
 ### `_SVD_SEED` is not a parameter
 
@@ -413,7 +413,7 @@ outliers is the one this hurts.
 ### 3. The NumPy solver changes an ISM result
 
 Routing the ISM workflow through the pure-NumPy solver in `_weighted.py`
-instead of the Cython kernel changed a published figure from 0.7438 to 0.8006.
+instead of the Cython kernel changed a reference figure from 0.7438 to 0.8006.
 The two agree to 9 significant figures on a single call, so the divergence is
 in the workflow's repeated reuse of the solver, not in the kernel. That is not
 understood and is worth understanding before anyone revisits the kernel.

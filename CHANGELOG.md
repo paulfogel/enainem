@@ -45,8 +45,8 @@ Includes 2.2.0, which was never published on PyPI.
   Pass `warn_convergence=True` to have it back, or compare `n_iter_` with
   `max_iter`. One ISM fit runs many inner fits that stop there by design, so
   the warning was mostly noise. No other warning is affected.
-- `tol` defaults to 1e-6, no longer 1e-4. The examples, the R interface and
-  the published analyses already passed 1e-6 explicitly; a call that relied on
+- `tol` defaults to 1e-6, no longer 1e-4. The examples and the R interface
+  already passed 1e-6 explicitly; a call that relied on
   the default now iterates longer and can differ in the last decimals.
 - Under `robust=True`, `relative_error` is computed over the entries the fit
   used, not over every observed entry.

@@ -309,10 +309,10 @@ cell at 40%.
 0.0061 — 21% — because 82 of 3,000 entries are still trimmed. At the old
 `tau=0.5` it was 416 entries and a factor of two.
 
-## 4b. The PMC study: what real sparse data did
+## 4b. PMC: what real sparse data did
 
-Everything in section 4 is dense synthetic data. PMC is the package's own
-worked example -- 4893 x 111, 91% zeros, max 8.606 against a nonzero median of
+Everything in section 4 is dense synthetic data. PMC is a real sparse
+dataset -- 4893 x 111, 91% zeros, max 8.606 against a nonzero median of
 0.285 -- and it behaves differently enough to change the advice.
 
 **This is what found the scale bug.** Untouched, with no corruption at all,

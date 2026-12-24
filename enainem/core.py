@@ -226,7 +226,7 @@ class EnAInem(BaseEstimator):
         local optimum even when detection is perfect: over 40 replicates the
         worst case came out 14 times worse than the median, and more iteration
         does not escape it. Five restarts remove that, at about 2.4x the cost
-        of the whole call on a problem the size of the PMC study. Left at 1,
+        of the whole call on a sparse 4,900 x 111 matrix. Left at 1,
         nothing changes.
 
     warn_convergence : bool, default=False

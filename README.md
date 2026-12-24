@@ -176,11 +176,7 @@ Two synthetic scripts in the root directory:
 - `simple_ntf.py` generates a tensor from random basis vectors, adds noise, and recovers the basis with `fit_transform`.
 - `simple_ism.py` generates a matrix, builds a second view by permuting its columns and adding noise, and applies `fit_transform` to the pair to recover the shared structure.
 
-And one on real data:
-
-- `examples/PMC.ipynb` reproduces the published analysis of pre-existing medical conditions and cancer (doi 10.36922/aih.3427): two views of hazard ratios, one per sex, sharing the condition mode, with 100 bootstrap replicates behind the component-retention table. It needs the study's supplementary CSV, which is published but too large to ship; the notebook says where to put it. The same analysis through the R interface is `r-package/inst/examples/pmc_check.R`.
-
-All of them use the names introduced in 2.1.0.
+Both use the names introduced in 2.1.0.
 
 ## Outlier resistance: Target Polish
 

@@ -5,11 +5,11 @@
 # Rebuilds the two views of the PMC analysis in R, fits ISM through the R
 # wrapper, and checks the result against the figure the Python notebook
 # produces (0.7438). Then runs two bootstrap replicates, which is enough to
-# show that refitting on resampled rows works from R; the published analysis
+# show that refitting on resampled rows works from R; the notebook
 # uses 100.
 #
 # Run it with the path to SupplementaryMaterial.csv, the supplementary file of
-# the PMC study (published; not shipped with the package, at 11 MB):
+# the PMC study (not shipped with the package, at 11 MB):
 #
 #     Rscript pmc_check.R /path/to/SupplementaryMaterial.csv
 #
@@ -172,7 +172,7 @@ profile_similarity <- function(A, C) {
 }
 
 set.seed(BOOT_SEED)
-cat(sprintf("\n%d bootstrap replicates (the published analysis uses 100)\n", N_BOOT))
+cat(sprintf("\n%d bootstrap replicates (the notebook uses 100)\n", N_BOOT))
 for (r in seq_len(N_BOOT)) {
   idx <- sample.int(nrow(male), nrow(male), replace = TRUE)
   Xb  <- list(male = male[idx, , drop = FALSE], female = female[idx, , drop = FALSE])

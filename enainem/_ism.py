@@ -406,7 +406,7 @@ def _fit_integrate_sources(
     # outlier-resistant initialization rather than as data exclusion.
     # Polishing the preliminary NMF was tried and does not pay: scored on the
     # entries the detector keeps it ties the unpolished fit, while moving the
-    # published figure because a robust fit is then scored on entries it was
+    # reference figure because a robust fit is then scored on entries it was
     # told to ignore. See experiments/robust_polish/DECISIONS.md.
     original_robust = cls.robust
     if cls.robust:
