@@ -184,77 +184,26 @@ All of them use the names introduced in 2.1.0.
 
 ## Outlier resistance: Target Polish
 
-[Target Polish](https://www.advestis.com/post/the-target-polish-a-new-approach-to-outlier-resistant-non-negative-matrix-and-tensor-factorization) modifies the *target* rather than the loss. A weight in [0, 1] is derived from the current residual by the CIM (correntropy) loss, and the data is pulled toward its mean where the residual is large; ordinary fast-HALS then runs against that polished target, so the fast kernel is used unchanged.
-
-That fit is a **detector, not an estimate**, and its factors are discarded: on column-corrupted data its own NRMSE is 8.39, worse than not fitting at all, while its residual ranking is perfect. Its weights are thresholded into a binary mask -- with a floor so no row or column is left underdetermined -- and the data is refitted through that mask by the missing-value solver, from a fresh random start. Once the weights are binary the Khatri-Rao separation survives, so no weighted multiplicative refit is needed.
-
-Since 2.2.0 it is reachable from `EnAInem`:
-
-```python
-fit = EnAInem(n_components=3, robust=True).fit_transform(X)
-fit["factors"]          # the factors, fitted without the outliers
-```
-
-and the estimator exposes which entries it rejected:
+Target Polish fits a matrix without its outliers. Entries that the model cannot reconcile with the rest of the data are detected and set aside, and the factors are fitted on the entries that remain, so that a few corrupted values, or a corrupted row or column, do not bend the factorization.
 
 ```python
 est = EnAInem(n_components=3, robust=True)
-est.fit_transform(X)
+res = est.fit_transform(X)
+res["factors"]          # the factors, fitted without the outliers
 est.outliers_           # boolean, True where an entry was rejected
 est.used_               # True where an entry was used
 ```
 
-Measured on a 120 x 25 problem at rank 3, as NRMSE on the entries that were *not* corrupted:
+A few things to know before using it:
 
-| | plain | robust | |
-|---|---|---|---|
-| 40 scattered outliers at 12 x max | 5.0664 | **0.0064** | 792x |
-| 3 wholly corrupted columns | 0.8507 | **0.0063** | 135x |
-| nothing corrupted | 0.0062 | 0.0073 | the cost of the flag, at this rank |
+- **It is not a free default.** On data with no outliers it still sets entries aside and costs accuracy, more so at high rank. If you do not know whether your data has outliers, fit without the flag first, compare, and look at `outliers_`.
+- **Matrices only.** It raises on a tensor, and ISM warns and fits without it.
+- **Missing values** are supported and are never flagged.
+- **`init` has no effect** under `robust=True`, and the fit is reproducible when `random_state` is fixed, which it is by default.
+- **`relative_error`** is computed over the entries the fit used.
+- **Two settings.** `target_polish_tau` is the detection threshold; raise it towards 5e-2 for a sparse matrix whose corruption fills whole rows or columns. `n_restarts` repeats the final fit and keeps the best.
 
-In both corruption cases the mask contains exactly the corrupted entries: every outlier flagged, no clean entry flagged. Missing values are supported, and are simply never candidates for the mask.
-
-`init` has no effect under `robust=True`. The detector starts from a random point, because an SVD of data that may be corrupted is bent by the outliers it is looking for, and the refit that follows starts from an SVD of the data with those entries already masked out. Supplying `init='custom'` alongside `robust=True` warns, since the matrices passed are discarded.
-
-Because the detector is random, **a robust fit is reproducible only if `random_state` is pinned**. It defaults to 0, so repeated calls agree; pass an int of your own to vary it deliberately. Left at None, the mask and the factors differ from run to run.
-
-Sparse data needs one thing said about it. The scale the threshold is compared against is taken over the entries where the data is nonzero, because a model reproduces a sea of structural zeros almost exactly and including them collapses it. On a dense matrix the two sets coincide and this changes nothing. On the PMC study bundled here -- 4893 x 111, 91% zeros, no corruption present -- it is the difference between discarding 36% of the nonzero entries and discarding 4.9%, the latter being the same range as dense data. Inspecting `outliers_` before trusting a fit is still worth the minute it takes.
-
-What does not fail is sensitivity. On PMC with outliers injected at known
-positions, every configuration tried found 100% of them -- at 2x, 3x, 6x and
-12x the data maximum, placed in zero and nonzero entries alike. It is
-specificity that goes, and it goes worst when there is least to find: 200
-planted errors are caught in full, and cost about 60 honest entries alongside
-them.
-
-The cost on clean data grows with rank, and is the thing to know before
-switching the flag on speculatively. At rank 3 it is the 0.0073 above, some
-20%. At rank 15 on clean data the robust fit reaches a median NRMSE of 0.1405
-against 0.0085 for the ordinary fit on dense data, and 1.08 against 0.0063 on
-sparse -- a factor of 16 and of 170. The cause is not the amount trimmed:
-masking as many entries at random costs almost nothing. It is which entries.
-The detector removes the hardest to fit, which at high rank are precisely the
-ones the finer components exist to explain. If you do not know whether your
-data has outliers, fit without the flag first and compare.
-
-Two limits of detection. Specificity falls off below about 3x max for
-scattered corruption on dense data, and structured corruption combined with
-heavy missingness loses sensitivity from about 30% missing. Separately, a
-*sparse* matrix whose corruption fills whole rows or columns can be missed
-entirely at low rank -- 12 replicates in 20 catch nothing at true rank 3,
-while rank 15 is clean -- because such corruption inflates the very scale the
-threshold is measured against. Raising `target_polish_tau` towards 5e-2 fixes
-that case; it is not the default because on PMC it discards 1,503 more real
-entries for no detection gain.
-
-`robust=True` is not available for ISM, which warns and fits without it, nor
-for tensors, where it raises; neither path has been validated. Outliers can
-still be removed from multi-view data by hand -- polish the concatenated
-views, set the flagged entries to `NaN`, and fit ISM with
-`force_all_finite=False` -- but that is a different analysis rather than a
-robustness check on an existing one: the components that come out can change.
-
-The figures come from `tests/test_polish.py`, which pins every seed and asserts them to three decimals, so they cannot drift without a test failing. `experiments/robust_polish/` holds the measurements behind the design, including the alternatives that were tried and rejected, and `METHODS.md` there derives why a binary weight keeps fast-HALS where a continuous one does not.
+The method is described in [The Target Polish: A New Approach to Outlier-Resistant Non-Negative Matrix and Tensor Factorization](https://arxiv.org/abs/2507.10484) (arXiv:2507.10484). The design choices, their measurements and the known limits are in `experiments/robust_polish/DECISIONS.md`, with the experiments in `METHODS.md` beside it.
 
 ## R interface
 
