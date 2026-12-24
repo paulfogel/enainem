@@ -231,6 +231,32 @@ class TestEstimatorAndGuards(unittest.TestCase):
         self.assertEqual(est.outliers_.shape, X.shape)
         self.assertTrue(est.outliers_.ravel()[bad].all())
 
+    def test_ism_warns_and_is_not_robust(self):
+        """ISM cannot use the flag, and says so rather than appearing to.
+
+        Polishing ISM's preliminary NMF -- the one fit there that sees a
+        matrix -- was tried on 24 Dec 2026 and destroys the model; see the
+        comment in _fit_integrate_sources.
+        """
+        rng = np.random.default_rng(6)
+        F = [np.maximum(rng.exponential(size=(n, RANK)), 0) for n in (60, 12, 14)]
+        views = [F[0] @ F[1].T, F[0] @ F[2].T]
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            robust = EnAInem(n_components=RANK, n_embed=RANK, max_iter=100,
+                             random_state=2, robust=True).fit_transform(views)
+            said = [w for w in caught if issubclass(w.category, UserWarning)
+                    and "not applied to ISM" in str(w.message)]
+        self.assertTrue(said, "ISM must say the flag was not applied")
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            plain = EnAInem(n_components=RANK, n_embed=RANK, max_iter=100,
+                            random_state=2).fit_transform(views)
+        self.assertAlmostEqual(robust["relative_error"],
+                               plain["relative_error"], places=10)
+
     def test_tensors_are_refused_on_the_public_path(self):
         rng = np.random.default_rng(4)
         T = np.maximum(rng.random((20, 12, 8)), 0)

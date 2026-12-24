@@ -309,9 +309,52 @@ cell at 40%.
 0.0061 — 21% — because 82 of 3,000 entries are still trimmed. At the old
 `tau=0.5` it was 416 entries and a factor of two.
 
+## 4b. The PMC study: what real sparse data did
+
+Everything in section 4 is dense synthetic data. PMC is the package's own
+worked example -- 4893 x 111, 91% zeros, max 8.606 against a nonzero median of
+0.285 -- and it behaves differently enough to change the advice.
+
+**Untouched, with no corruption at all, the method discards 18,010 entries,
+36.3% of the nonzero data.** On dense clean data the same settings discard
+2.7%. The cause is structural rather than a tuning accident: a rank-10 model
+reproduces the sea of zeros almost exactly, so `mean(E^2)` collapses, and a
+threshold calibrated against a dense residual then condemns a third of the real
+values. Nothing in section 4 gives any warning of this, because nothing in
+section 4 was sparse.
+
+**Sensitivity is untouched.** With outliers injected at known positions, 100%
+were found in every configuration: 7,061 entries at 2x, 3x, 6x and 12x the
+maximum, placed in zero entries and in nonzero entries alike, and smaller
+counts down to 200. One start in five failed completely at one setting, which
+is the basin problem of section 3 appearing on real data and is what restarts
+on the masked objective would address.
+
+**Specificity is worst when there is least to find**, which is the practically
+awkward case: 7,061 planted outliers produce no false positives at all, 700
+produce 423, and 200 produce 2,502 -- twelve honest entries discarded for every
+real one. The scale's generosity is proportional to the contamination, so the
+method over-trims exactly when contamination is light.
+
+**ISM cannot use it.** ISM embeds the views in a tensor, so the internal fits
+meet the matrices-only guard. The natural remedy -- polishing the preliminary
+NMF, the one fit in ISM that sees a matrix, whose mask is not carried forward
+and would act as an initialization rather than as data exclusion -- destroys
+the model: relative error 138 to 653 across seeds against 0.743792 unpolished.
+The preliminary factors look sound (no null components, 1-norms in the same
+range as the unpolished fit), so the failure is downstream in the straightening
+loop. Not understood.
+
+**The open problem** this leaves is that `tau` is a constant compared against a
+scale that depends on how well the model fits, and on sparse data it fits very
+well. Making the threshold scale with the fit is what would let this work
+outside dense data.
+
 ## 5. Limits
 
-- Synthetic data only, one generator family. No real dataset.
+- Dense data. On sparse data the method over-trims badly: 36% of the nonzero
+  entries on PMC with no corruption present (section 4b).
+- Synthetic data apart from PMC, and one generator family.
 - Matrices only. Not one tensor tested; the public path raises on `ndim > 2`.
 - Specificity degrades below about 3 × max for scattered corruption.
 - Structured corruption plus heavy missingness loses sensitivity from about 30%.

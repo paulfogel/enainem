@@ -171,7 +171,11 @@ Measured on a 120 x 25 problem at rank 3, as NRMSE on the entries that were *not
 
 In both corruption cases the mask contains exactly the corrupted entries: every outlier flagged, no clean entry flagged. Missing values are supported, and are simply never candidates for the mask.
 
-Two limits worth knowing. Specificity falls off below about 3 x max for scattered corruption, where a corrupted entry is barely above the largest honest one -- sensitivity does not, so the failure is over-trimming rather than missing. And structured corruption combined with heavy missingness loses sensitivity from about 30% missing. `robust=True` raises on tensors: the code path exists but no tensor has been tested.
+**The figures above are from dense matrices, and the flag behaves very differently on sparse data.** On the PMC study bundled with this package -- 4893 x 111, 91% zeros, with no corruption of any kind -- `robust=True` discards 36% of the nonzero entries, against 2.7% on dense clean data. A model that reproduces a sea of zeros almost exactly leaves a very small `mean(E^2)`, and the threshold is compared against that. Use it on dense data; on sparse data inspect `outliers_` before trusting the fit.
+
+What does not fail is sensitivity. On PMC with outliers injected at known positions, every configuration tried found 100% of them -- at 2x, 3x, 6x and 12x the data maximum, placed in zero and nonzero entries alike. It is specificity that goes, and it goes worst when there is least to find: 200 planted errors cost about 2,500 honest entries alongside them.
+
+Three further limits. Specificity also falls off below about 3 x max for scattered corruption on dense data. Structured corruption combined with heavy missingness loses sensitivity from about 30% missing. And `robust=True` is not available for ISM -- it warns and fits without it -- nor for tensors, where it raises; neither path has been validated, and polishing ISM's preliminary NMF was tried and breaks the model.
 
 The figures come from `tests/test_polish.py`, which pins every seed and asserts them to three decimals, so they cannot drift without a test failing. `experiments/robust_polish/` holds the measurements behind the design, including the alternatives that were tried and rejected, and `METHODS.md` there derives why a binary weight keeps fast-HALS where a continuous one does not.
 

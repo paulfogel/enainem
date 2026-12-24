@@ -1,5 +1,48 @@
 # Changelog
 
+## 2.2.1 (2026-12-24)
+
+Measured against the PMC study the day after 2.2.0, which changed what the
+feature can honestly claim.
+
+### Fixed
+
+- `robust=True` no longer raises on ISM. It reached the matrices-only guard,
+  because ISM embeds the views in a tensor, and the message told a user who had
+  passed two matrices that their input was not a matrix. Outlier resistance is
+  now switched off for ISM's internal fits, with a warning saying so, rather
+  than failing.
+
+  The natural fix -- polishing ISM's preliminary NMF, the one fit there that
+  sees the views as a matrix, whose mask is not carried forward and would
+  therefore act as an outlier-resistant initialization rather than as data
+  exclusion -- was tried and destroys the model: relative error 138 to 653
+  across seeds on PMC against 0.743792 unpolished. The preliminary factors
+  themselves look sound, with no null components and 1-norms in the same range
+  as the unpolished fit; what fails is downstream, in how straightening
+  responds to a start fitted on 36% less data. Not understood. The reasoning
+  is recorded in `_fit_integrate_sources` so it is not re-tried blind.
+
+### Documentation
+
+- The 2.2.0 figures were measured on dense synthetic matrices and do not
+  generalize to sparse data. On the PMC study -- 4893 x 111, 91% zeros, no
+  corruption of any kind -- `robust=True` discards **36% of the nonzero
+  entries**. Against the 2.7% over-trimming measured on dense clean data, this
+  is an order of magnitude worse, and the cause is structural: a model that
+  reproduces a sea of zeros almost exactly collapses `mean(E^2)`, against which
+  a threshold calibrated on dense data condemns a third of the real values.
+
+  Sensitivity is unaffected -- on PMC with outliers injected at known
+  positions, 100% were found in every configuration tried, at 2x, 3x, 6x and
+  12x the data maximum, placed in zero and in nonzero entries alike. It is
+  specificity that fails, and it fails worst when there is least to find: 200
+  planted errors cost roughly 2,500 honest entries alongside them.
+
+  README and `experiments/robust_polish/METHODS.md` now say so. The practical
+  advice is that `robust=True` is for dense data until the threshold is made
+  to scale with the fit, which is the open problem.
+
 ## 2.2.0 (2026-12-24)
 
 ### Added

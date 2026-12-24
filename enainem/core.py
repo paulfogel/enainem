@@ -1045,6 +1045,32 @@ def _fit_integrate_sources(
     # The single exception is the preliminary NMF below; see the comment there.
     original_init = cls.init
     cls.init = 'nndsvd'
+
+    # Outlier resistance is switched off throughout ISM and restored with the
+    # init at the end, and the user is warned rather than left to assume the
+    # fit was robust.
+    #
+    # The obvious place for it is the preliminary NMF below: that is the one
+    # fit in ISM that sees the views as a matrix, which is where outliers live,
+    # and its mask is not carried forward, so it would act as an
+    # outlier-resistant initialization rather than as data exclusion. It was
+    # tried on 24 Dec 2026 and it destroys the fit -- on the PMC study,
+    # relative error 138 to 653 across seeds against 0.743792 unpolished. The
+    # preliminary factors themselves look sound (no null components, component
+    # 1-norms in the same range as the unpolished fit); what fails is
+    # downstream, in how straightening responds to a start fitted on 36% less
+    # data. Not understood, and not to be re-enabled without understanding it.
+    original_robust = cls.robust
+    if cls.robust:
+        warnings.warn(
+            "robust=True is not applied to ISM: outlier resistance is"
+            " implemented for a single matrix, and polishing ISM's preliminary"
+            " NMF is known to break the fit. This fit is not"
+            " outlier-resistant.",
+            UserWarning,
+            stacklevel=2,
+        )
+        cls.robust = False
     
     if B is None:
 
@@ -1185,8 +1211,9 @@ def _fit_integrate_sources(
         if flag == 3:
             break
 
-    # restore original init parameter
+    # restore original init and robust parameters
     cls.init = original_init
+    cls.robust = original_robust
 
     # Convert H into mapping list H_map
     H_map = []
