@@ -63,6 +63,66 @@ thresholdable at all. Huber's `c/|E|` never approaches zero -- around 1.1e-02
 for the same entries -- and leaves no gap to threshold in. L21 is column-wise.
 Both were measured and retired; they are reproduced under this folder.
 
+## What outlier removal does to a published multi-view result
+
+`robust=True` is not applied to ISM, so the only route is detect-then-mask:
+polish to get a mask, set those entries to NaN, and fit ISM normally, which
+supports missing values (`force_all_finite=False`). That composition was run
+on 24 Dec 2026 against the PMC study's Table 1, whose bootstrap is recorded in
+`enainem/examples/PMC.ipynb`: 100 replicates, components matched on condition
+profiles by Hungarian assignment, retained at a reproduction rate of 0.75 or
+better. Baseline: components 3 to 8 retained, at 0.97, 0.97, 0.92, 1.00, 1.00
+and 0.75; components 1, 2, 9 and 10 not, at 0.52, 0.52, 0.38 and 0.48.
+
+It runs cleanly. 2,438 entries go, 4.91% of the nonzero data, no row is left
+without an observation in either view, and all 100 replicates fit without a
+failure. What changes is the decomposition.
+
+Cosine similarity between each plain component and its best counterpart in the
+polished fit, both fitted on the same rows:
+
+| c1 | c2 | c3 | c4 | c5 | c6 | c7 | c8 | c9 | c10 |
+|----|----|----|----|----|----|----|----|----|-----|
+|0.80|0.78|0.52|0.69|0.74|0.62|0.61|0.62|0.13|0.72 |
+
+Eight components persist at moderate to good similarity. Two do not, in
+opposite ways. **c9 is gone**: its entire row of similarities is at or below
+0.13, so no polished component resembles it -- though it was the baseline's
+least reliable, reproduced in 38% of replicates and not retained, so it may
+have been held up by the entries the detector removed. **c3 is altered**: it
+was reproduced in 97% of baseline replicates and retained, and its best match
+is 0.52.
+
+Read assigned similarities with care. Hungarian assignment is one-to-one and
+forces a partner, so a component whose best match is claimed by another is
+pushed onto whatever is left: c3's *assigned* similarity is 0.21, against a
+best available of 0.52, because p8 went to c7 at 0.61. Nine of the ten
+polished components are some plain component's first choice, so the
+decomposition shifts rather than merging or collapsing.
+
+The result does not depend on how the mask was found. Polishing the
+concatenated views and polishing each view separately agree to two decimals on
+both findings:
+
+| scheme       | discarded | of nonzero | c3   | c9   |
+|--------------|-----------|------------|------|------|
+| concatenated |     2,438 |      4.91% | 0.52 | 0.13 |
+| per view     |     2,577 |      5.19% | 0.52 | 0.13 |
+
+So this is a property of which PMC entries are outliers, not of the detector's
+framing.
+
+Two numbers not to compare. The polished fit's relative error, 0.733409
+against 0.743792, is scored over 4.91% fewer entries. And the polished arm
+retains 7 components against the baseline's 6, but they are not the same
+components, so the counts do not measure the same thing.
+
+What this argues: outlier removal on multi-view data is a different analysis
+rather than a robustness check on an existing one, and a user who reaches for
+it on a published result needs to know the components can change identity.
+The ISM guard stays as it is -- this is a composition a user assembles
+deliberately, not something the package should do on their behalf.
+
 ## Restarts belong to the refit, and its tolerance is its own
 
 The refit is non-convex. Detection can be perfect and the fit still land

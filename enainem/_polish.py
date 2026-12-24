@@ -37,8 +37,8 @@ from ._common import (
     norm,
     _ensure_minimum,
     _generate_tensor,
-    _my_update_coordinate_descent,
 )
+from ._hals import _my_update_coordinate_descent
 from ._init import _initialize_ntf
 from ._weighted import fit_weighted_coordinate_descent
 

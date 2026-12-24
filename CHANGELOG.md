@@ -65,8 +65,23 @@ all of this: `experiments/robust_polish/DECISIONS.md`.
 
 ### Changed (internal)
 
+- `core.py` is split into one module per concern and now holds `EnAInem`
+  alone, 1,962 lines to 821:
+
+      _common.py   primitives; imports nothing from the package
+      _init.py     _svd, _nndsvd, _initialize_ntf, _SVD_SEED
+      _weighted.py the missing-value solver
+      _hals.py     fast-HALS, the ordinary solver
+      _ism.py      View/Concat/Embed and the ISM fit
+      _polish.py   the robust path
+      core.py      the estimator
+
+  `_ism` depends only on `_common`: `_fit_integrate_sources` receives the
+  estimator as an argument and calls back into it, so nothing there imports
+  `core`.
+
 - Two leaf modules, `_common.py` and `_init.py`, carved out of `core.py`
-  (1,962 lines to 1,633). `_common` holds the primitives every solver needs --
+  (the first step of that split). `_common` holds the primitives every solver needs --
   `EPSILON`, `norm`, `_ensure_minimum`, `_generate_tensor`, `_nan_to_0`,
   `_my_update_coordinate_descent` and the warning classes -- and imports
   nothing from the package. `_init` holds `_svd`, `_nndsvd`, `_initialize_ntf`
