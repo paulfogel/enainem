@@ -257,11 +257,45 @@ class TestEstimatorAndGuards(unittest.TestCase):
         self.assertAlmostEqual(robust["relative_error"],
                                plain["relative_error"], places=10)
 
-    def test_tensors_are_refused_on_the_public_path(self):
+    def test_tensors_are_fitted_and_checked_on_the_public_path(self):
         rng = np.random.default_rng(4)
-        T = np.maximum(rng.random((20, 12, 8)), 0)
-        with self.assertRaises(NotImplementedError):
-            EnAInem(n_components=2, robust=True).fit_transform(T)
+        F = [rng.exponential(size=(n, RANK)) for n in (40, 15, 8)]
+        T = np.einsum("ik,jk,lk->ijl", *F)
+        T = np.maximum(T + 0.02 * T.mean() * rng.random(T.shape), 0)
+        bad = np.zeros(T.shape, bool)
+        bad[:, :, 2] = True                     # one slice corrupted
+        Tc = T.copy()
+        Tc[bad] = 12 * T.max()
+        m = EnAInem(n_components=RANK, robust=True, random_state=0)
+        out = m.fit_transform(Tc)
+        fitted = m.generate_tensor(out["B"])
+        nrmse = np.sqrt(((T - fitted)[~bad] ** 2).mean()) / T[~bad].std()
+        self.assertLess(nrmse, 0.05)
+        self.assertTrue(m.outliers_[bad].all())
+        self.assertLess(m.holdout_error_, 0.05)
+
+    def test_a_tensor_fit_failing_its_check_is_refused(self):
+        import enainem._polish as polish
+        from enainem import UnverifiedFitError
+        rng = np.random.default_rng(4)
+        T = np.einsum("ik,jk,lk->ijl", *[rng.exponential(size=(n, RANK)) for n in (40, 15, 8)])
+        m = EnAInem(n_components=RANK, robust=True, random_state=0)
+        cut = polish._HOLDOUT_CUT
+        polish._HOLDOUT_CUT = -1.0              # nothing can pass
+        try:
+            with self.assertRaises(UnverifiedFitError):
+                m.fit_transform(T)
+        finally:
+            polish._HOLDOUT_CUT = cut
+        self.assertEqual(m.outliers_.shape, T.shape)
+        self.assertGreaterEqual(m.holdout_error_, 0.0)
+
+    def test_matrices_are_not_held_out(self):
+        rng = np.random.default_rng(4)
+        X = rng.exponential(size=(40, RANK)) @ rng.exponential(size=(15, RANK)).T
+        m = EnAInem(n_components=RANK, robust=True, random_state=0)
+        m.fit_transform(X)
+        self.assertIsNone(m.holdout_error_)
 
     def test_tensors_still_run_on_the_private_path(self):
         rng = np.random.default_rng(4)

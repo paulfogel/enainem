@@ -66,7 +66,9 @@ from sklearn.decomposition._nmf import _BaseNMF, _check_init, _update_coordinate
 from ._common import (
     EPSILON,
     ConvergenceWarning,
+    DivergedFitError,
     OptimizationWarning,
+    UnverifiedFitError,
     custom_showwarning,
     norm,
     _generate_tensor,
@@ -74,22 +76,37 @@ from ._common import (
 from ._hals import _fit_coordinate_descent
 from ._init import _SVD_SEED, _initialize_ntf, _nndsvd, _svd
 from ._ism import Concat, Embed, View, _fit_integrate_sources
-from ._polish import _fit_polished_coordinate_descent
+from ._polish import _fit_polished_coordinate_descent, _fit_verified_polished
 
 
-def _polished_with_mask(*args, **kwargs):
-    """Run the polished solver and keep the mask it built.
+def _polished_with_mask(*args, verify=False, **kwargs):
+    """Run the robust solver and keep what the four-tuple has no room for.
 
-    The mask -- which entries the fit rejected -- is the thing a user most wants
-    to see, and the four-tuple the dispatch contract fixes has no room for it.
-    It is stashed here and picked up by ``fit_transform`` as ``outliers_``.
+    The mask, the threshold used and, for a tensor, the error on the held-out
+    entries are stashed here and picked up by ``fit_transform``, on a refused
+    fit too.
     """
-    out = _fit_polished_coordinate_descent(*args, return_mask=True, **kwargs)
-    _polished_with_mask.last_mask = out[4]
+    info = {}
+    try:
+        if verify:
+            out = _fit_verified_polished(*args, info=info, **kwargs)
+        else:
+            out = _fit_polished_coordinate_descent(*args, return_mask=True,
+                                                   info=info, **kwargs)
+        mask = out[4]
+    except (DivergedFitError, UnverifiedFitError) as error:
+        mask = error.keep
+        raise
+    finally:
+        _polished_with_mask.last_mask = locals().get("mask")
+        _polished_with_mask.last_tau = info.get("tau")
+        _polished_with_mask.last_holdout = info.get("holdout_error")
     return out[:4]
 
 
 _polished_with_mask.last_mask = None
+_polished_with_mask.last_tau = None
+_polished_with_mask.last_holdout = None
 from ._weighted import _fit_weighted_coordinate_descent
 
 
@@ -206,7 +223,14 @@ class EnAInem(BaseEstimator):
         Fit without the outliers. The data is first fitted against a polished
         target to find them, their entries are masked out, and the factors come
         from a refit through that mask. ``outliers_`` then holds which entries
-        were rejected. Matrices only; raises on a tensor.
+        were rejected. Raises ``DivergedFitError`` when no refit stays on the
+        scale of the data, rather than return factors that cannot be trusted.
+
+        A tensor is fitted on 90% of its entries, drawn at random, and checked
+        on the rest before being refitted on all of them; a fit whose relative
+        error on the hidden entries exceeds 0.05 raises
+        ``UnverifiedFitError``. ``holdout_error_`` holds that error. The check
+        refuses mostly on sparse tensors, including some sound fits.
 
         Not a free default: on data with no outliers it still trims, costing
         about 20% in accuracy at low rank and considerably more at high rank.
@@ -214,11 +238,16 @@ class EnAInem(BaseEstimator):
 
     target_polish_tau : float, default=1e-2
         Weight below which an entry is treated as an outlier, used only when
-        ``robust=True``. About one order of magnitude of usable room: lower
-        and corruption that fills whole rows or columns is missed, higher and
-        honest entries are condemned. Raise it towards 5e-2 if a *sparse*
-        matrix is heavily contaminated line-wise, which the default can miss;
-        expect more honest entries to be discarded in exchange.
+        ``robust=True``. With ``adaptive_tau=True`` it is the lowest value
+        the threshold can take.
+
+    adaptive_tau : bool, default=True
+        Raise the threshold above ``target_polish_tau`` when the mask
+        concentrates onto whole lines, which is how line-wise corruption
+        shows and a fixed threshold misses it. The threshold moves only on
+        concentration beyond chance; a line that is then at least 90% flagged
+        is flagged whole. ``tau_`` holds the threshold used. Set False for
+        the fixed threshold.
 
     n_restarts : int, default=1
         Refits to run when ``robust=True``, keeping the one that fits the kept
@@ -291,6 +320,7 @@ class EnAInem(BaseEstimator):
         "H_mask": [list, None],
         "robust": ["boolean"],
         "target_polish_tau": [Interval(Real, 0, 1, closed="neither")],
+        "adaptive_tau": ["boolean"],
         "n_restarts": [Interval(Integral, 1, None, closed="left")],
         "warn_convergence": ["boolean"],
         "shuffle": ["boolean"],
@@ -317,6 +347,7 @@ class EnAInem(BaseEstimator):
         H_mask=None,
         robust=False,
         target_polish_tau=1e-2,
+        adaptive_tau=True,
         n_restarts=1,
         warn_convergence=False,
         shuffle=False,
@@ -339,6 +370,7 @@ class EnAInem(BaseEstimator):
         self.H_mask = H_mask
         self.robust = robust
         self.target_polish_tau = target_polish_tau
+        self.adaptive_tau = adaptive_tau
         self.n_restarts = n_restarts
         self.warn_convergence = warn_convergence
         self.shuffle = shuffle
@@ -516,7 +548,7 @@ class EnAInem(BaseEstimator):
                 # robust=True discards this start for every updatable mode, so
                 # computing an SVD here would be pure waste; the cheap random
                 # start carries the shapes the solver reads off it.
-                init = "random" if self.robust and X.ndim == 2 else self.init
+                init = "random" if self.robust else self.init
                 B = _initialize_ntf(
                     X,
                     self.n_components,
@@ -528,12 +560,6 @@ class EnAInem(BaseEstimator):
             l1_reg, l2_reg = self._compute_regularization(X, alpha, l1_ratio)
             solver = _fit_coordinate_descent
             if self.robust:
-                if X.ndim > 2:
-                    raise NotImplementedError(
-                        "robust=True is validated on matrices only. The tensor"
-                        " path exists but no tensor has been tested; see"
-                        " experiments/robust_polish/METHODS.md."
-                    )
                 solver = _polished_with_mask
                 if self.init == "custom":
                     warnings.warn(
@@ -547,23 +573,32 @@ class EnAInem(BaseEstimator):
             extra = {"shuffle": self.shuffle}
             if self.robust:
                 extra.update(target_polish_tau=self.target_polish_tau,
-                             n_restarts=self.n_restarts)
-            B, n_iter, violation, relative_error = solver(
-                X,
-                B, 
-                update,
-                l1_reg, 
-                l2_reg,
-                self.tol,
-                self.max_iter,
-                self.random_state,
-                verbose,
-                **extra,
-            )
-            if self.robust:
-                # True where the entry was used; False where rejected or missing.
-                self.used_ = _polished_with_mask.last_mask
-                self.outliers_ = ~self.used_ & ~np.isnan(X)
+                             adaptive_tau=self.adaptive_tau,
+                             n_restarts=self.n_restarts,
+                             verify=X.ndim > 2)
+            try:
+                B, n_iter, violation, relative_error = solver(
+                    X,
+                    B,
+                    update,
+                    l1_reg,
+                    l2_reg,
+                    self.tol,
+                    self.max_iter,
+                    self.random_state,
+                    verbose,
+                    **extra,
+                )
+            finally:
+                if self.robust and _polished_with_mask.last_mask is not None:
+                    # Set on a refused fit too: the mask stands without it.
+                    # True where the entry was used; False where rejected or
+                    # missing.
+                    self.used_ = _polished_with_mask.last_mask
+                    self.outliers_ = ~self.used_ & ~np.isnan(X)
+                    self.tau_ = _polished_with_mask.last_tau
+                    self.holdout_error_ = _polished_with_mask.last_holdout
+                    _polished_with_mask.last_mask = None
             res = {
                 "B": B,
                 "n_iter": n_iter,

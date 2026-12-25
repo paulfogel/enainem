@@ -26,7 +26,10 @@ according to which matrix was used; each figure below says which.
 | refit    | own tolerance `_REFIT_TOL = 1e-4`; `n_restarts`     | 7       |
 | output   | loadings of a fully rejected line are zeroed        | 8       |
 | code     | a solver of its own, not a flag in the ordinary one | 9       |
-| scope    | matrices; not ISM, not tensors                      | 10      |
+| `tau`    | adaptive: raised on line concentration beyond chance | 11      |
+| refit    | a run-away refit is refused, never returned          | 12      |
+| scope    | not ISM; tensors through the check of section 13    | 10      |
+| scope    | tensors accepted behind a check on held-out entries  | 13      |
 
 ---
 
@@ -239,11 +242,10 @@ wherever `X` has it so nothing is invented for an unmeasured entry, and runs
 the missing-value fast-HALS, which costs 1.35x to 2.15x more on complete data
 -- which is why complete data does not take that path.
 
-## 10. Scope: matrices, and not ISM
+## 10. Scope: not ISM
 
-Reachable from `EnAInem` as `robust=True`. The public path refuses tensors:
-the code handles any number of modes, but no tensor has been tested and the
-evidence is matrices only.
+Reachable from `EnAInem` as `robust=True`. Matrices are fitted directly;
+tensors go through the check of section 13 (2.3.0).
 
 `robust=True` is not applied to ISM, which warns and fits without it. Outlier
 removal on multi-view data is a composition the user assembles: polish the
@@ -263,6 +265,138 @@ moves from 0.743792 only because a robust fit is then scored on 2,406 entries
 it was told to ignore. PMC has no contamination for the feature to find.
 
 ---
+
+## 11. The threshold adapts (2.3.0)
+
+**Decision.** `adaptive_tau=True` by default. Starting from
+`target_polish_tau`, the threshold climbs the ladder 1, 2, 3, 5, 10, 20, 30,
+50 times that value, never above 0.5 and never masking more than half the
+observed entries. A rung is accepted when it has more concentrated fibers
+than the last AND that count is beyond chance, or when nothing at all is
+flagged. A fiber is concentrated when at least 90% of its observed entries
+are flagged; fibers with fewer than 10 observed entries are not counted.
+Once the mask is settled, a concentrated fiber is flagged whole, again only
+when the count is beyond chance. `tau_` reports the threshold used.
+
+**Why.** The fixed threshold fails silently on line-wise corruption of
+sparse data (open question 1). Line-wise corruption, once detected,
+concentrates the mask onto lines; over-trimming does not. The weights do not
+depend on the threshold, so the ladder costs no further fit.
+
+**Each part answers a measured failure** (`19_matrix_design.py`, 20
+replicates per cell, 120 x 25, rank 3 unless stated):
+
+- *Chance and the minimum length.* Without them the rule left its first rung
+  on clean data with a short mode: 3, 8 and 13 fits of 20 on 600 x 5,
+  1000 x 3 and 1500 x 2. A row of 2 entries is wholly flagged too easily.
+  The chance test alone was not enough (flags cluster by row, so they are
+  not uniformly scattered); with the minimum length the rule moves in 0 of
+  60. "Beyond chance" is a Poisson tail below 0.01 against the count
+  expected if the flagged entries were scattered at random.
+- *The longer ladder.* Stopping at 10 times the base left 6 corrupted
+  columns of 25 partly kept: at 24% contamination the worst error was 0.15
+  dense and 0.64 sparse. With the ladder to 0.5 detection is complete.
+- *Flagging the line whole.* A threshold leaves a few entries of a corrupted
+  line behind. They are outliers, and they are all that determines that
+  line's loadings. Before: detection incomplete in 6 of 20 at sparse/column
+  12%, worst error 0.52. After: complete, worst 0.0050.
+
+**Result**, fixed threshold against adaptive (blind = caught nothing):
+
+| cell | fixed: blind, worst NRMSE | adaptive: blind, min caught, worst NRMSE |
+|---|---|---|
+| sparse / column 12% | 8, 0.4641 (1 refused) | 0, 100%, 0.0050 |
+| dense / column 24% | 20, 0.3301 | 0, 100%, 0.0080 |
+| sparse / column 24% | 20, 0.5136 | 0, 100%, 0.0049 |
+| sparse / column 3x, 6x, 20x | 7, 8, 8; 0.46 | 0, 100%, 0.0050 |
+| scattered, dense column 12%, rank 15 | 0 | identical to fixed |
+| clean, 4 cells and 3 short-mode shapes | | threshold does not move |
+
+No fit is refused under the adaptive rule in this design, and no honest
+entry is flagged in a contaminated cell.
+
+**Limits.** Tried only on generated data and one real table, on which the
+threshold does not move. The constants (0.90, 10 entries, 0.01, the ladder)
+were set on this design; `21_kappa_sweep.py` sweeps the first.
+
+## 12. A run-away refit is refused (2.3.0)
+
+**Decision.** A refit whose reconstruction peaks above 10 times the largest
+observed value, or is not finite, is never a candidate. If every planned
+start runs away the solver takes up to 8 more, then raises
+`DivergedFitError`. The estimator still sets `outliers_`, `used_`, `tau_`.
+
+**Why.** On clean dense data at rank 3, 1 fit in 20 returned a
+reconstruction peaking at 100 times the data, NRMSE 33.7 against a median
+of 0.0074, with nothing to mark it. With the guard the worst case is 0.0088.
+
+**What a run-away is.** Not arithmetic: the two forms of the masked solver
+give the same run-aways. A component moves onto masked cells of a line,
+where nothing constrains it. In the fits examined the loading behind the
+peak had 2e-6 to 3e-5 of its curvature on the kept entries.
+
+**Why refuse, and not return the least bad.** Neither the residual on the
+kept entries nor the peak ranks run-aways: the first prefers the one that
+overfits hardest, the second the one that underfits. In one replicate the
+smallest peak (11x) belonged to the fit with the largest honest error
+(0.2560), where seven of the other eight were below 0.031.
+
+**Related fix in `_weighted.py`.** A loading that no kept entry determines
+has a denominator that is the rounding of a difference. It is now left
+alone (`_DEAD`). On three-way data with a fully masked slice this was the
+source of non-finite fits.
+
+## 13. Tensors: accepted behind a check on held-out entries (2.3.0)
+
+**Decision.** Under `robust=True` a tensor is not fitted directly. 10% of
+its observed entries are hidden at random before anything else; the robust
+fit (detector, mask, refit) runs on the other 90%; the hidden entries are
+flagged by the detector's own rule (weight below the threshold used, or a
+fiber whose training entries were all masked); and the fit is judged by its
+relative error on the hidden entries that are not flagged. Above 0.05 the
+estimator raises `UnverifiedFitError`. Otherwise the fit is extended to all
+entries from a warm start. `holdout_error_` holds the error. Matrices are
+fitted as before, without this step.
+
+**Why a check is needed.** With sections 11 and 12 in place, the solver
+called directly on 160 three-way fits (`20_three_way.py`, 40 x 25 x 12)
+gives 148 fits below an NRMSE of 0.1 and 12 between 0.1 and 1, all 12 on
+sparse data, none non-finite. Nothing marks the 12.
+
+**What does not identify them** (`20`, `22`): the residual on the kept
+entries; the share of a loading's curvature carried by the kept entries
+(which does mark the matrix run-aways of section 12); entries hidden AFTER
+the mask is built (1 poor fit of 12 caught without refusing a good one);
+agreement between restarts (flags all 12, and 48 of 68 good sparse fits).
+
+**Why hiding first works.** The poor fits are wrong where the mask is.
+Entries hidden after masking are never there; entries hidden before
+detection include some the detector would have removed.
+
+**Evidence.** The cut of 0.05 was read off 157 fits (`23`, replicates 0 to
+9), then frozen and run on replicates 10 to 19 and on two other designs
+fixed beforehand (`24`): another shape and ranks, and another generator,
+noise level and outlier magnitude. Over those 640 fits: 34 poor fits, 33
+refused, 1 accepted (error 0.125); 51 of 593 good fits refused, all sparse.
+
+Through the estimator, whose random split differs (`25`, 640 fits):
+
+| design | run-away | unverified | accepted good | accepted poor |
+|---|---|---|---|---|
+| 40 x 25 x 12, ranks 3, 15, 20 replicates | 6 | 58 | 255 | 1 (0.29) |
+| 60 x 30 x 20, ranks 3, 10 | 6 | 26 | 127 | 1 (0.83) |
+| 25 x 40 x 15, ranks 4, 8, other generator | 0 | 2 | 158 | 0 |
+
+Every dense fit, 320 of 320, is accepted and good. All refusals and both
+accepted poor fits are on sparse data.
+
+**Limits.** An accepted fit was good in 540 of 542 cases, not in all. Both
+failures are sparse tensors corrupted along fibers at rank 3, where the
+detector left a few outliers in (99% and 98% caught); one is severe. The
+verdict depends on the random split: the same two designs gave no accepted
+poor fit under the split of script 24. Sparse tensors are refused often,
+including sound fits: 58 + 6 of 160 in the first design. Generated data
+only.
 
 ## Outside `_polish.py`
 
@@ -343,6 +477,9 @@ scales the penalty on W by the number of columns. Re-run:
 ## Open questions
 
 ### 1. Contaminated sparse data is missed at low rank
+
+*Addressed in 2.3.0 by the adaptive threshold, section 11. What follows
+describes the fixed threshold, `adaptive_tau=False`.*
 
 Sparse data whose corruption fills whole lines fails at low true rank: 12
 replicates in 20 catch nothing at all at true rank 3, at any magnitude, and

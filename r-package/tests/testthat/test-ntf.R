@@ -116,12 +116,20 @@ test_that("robust arguments reach the backend", {
   strict <- ntf(X, n_components = 3, robust = TRUE, target_polish_tau = 0.2)
   expect_gt(sum(strict$outliers), sum(loose$outliers))
   expect_s3_class(ntf(X, n_components = 3, robust = TRUE, n_restarts = 2), "ntf")
+  expect_equal(loose$tau, 0.01)
+  fixed <- ntf(X, n_components = 3, robust = TRUE, adaptive_tau = FALSE)
+  expect_equal(fixed$tau, 0.01)
 })
 
-test_that("robust is refused on a tensor and ignores B", {
+test_that("robust checks a tensor on held-out entries, and ignores B", {
   skip_without_backend()
-  X3 <- array(rexp(20 * 6 * 4), dim = c(20, 6, 4))
-  expect_error(ntf(X3, n_components = 2, robust = TRUE), "matrices only")
+  set.seed(5)
+  A <- matrix(rexp(40 * 2), 40); B2 <- matrix(rexp(15 * 2), 15); C <- matrix(rexp(8 * 2), 8)
+  X3 <- array(0, dim = c(40, 15, 8))
+  for (r in 1:2) X3 <- X3 + outer(outer(A[, r], B2[, r]), C[, r])
+  fit3 <- ntf(X3, n_components = 2, robust = TRUE)
+  expect_lt(fit3$holdout_error, 0.05)
+  expect_equal(dim(fit3$outliers), dim(X3))
   X <- make_matrix()
   B <- list(matrix(1, nrow(X), 3), matrix(1, ncol(X), 3))
   expect_warning(ntf(X, n_components = 3, robust = TRUE, B = B), "ignored")

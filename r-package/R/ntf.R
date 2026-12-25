@@ -44,11 +44,20 @@
 #' @param robust Fit without the outliers (Target Polish). Outlying entries
 #'   are detected, masked, and the factors come from a refit on the entries
 #'   that remain; \code{outliers} in the result marks the rejected entries.
-#'   Matrices only. Not a free default: on data with no outliers it still
-#'   removes entries and costs accuracy.
+#'   Not a free default: on data with no outliers it still removes entries
+#'   and costs accuracy. Stops with an error when no refit stays on the scale
+#'   of the data, rather than return factors that cannot be trusted. A tensor
+#'   is fitted on 90\% of its entries and checked on the rest; the fit is
+#'   refused with an error when its relative error on those exceeds 0.05, and
+#'   \code{holdout_error} in the result holds that error.
 #' @param target_polish_tau Weight below which an entry is treated as an
-#'   outlier, used only under \code{robust = TRUE}. Raise it towards 0.05 for
-#'   a sparse matrix whose corruption fills whole rows or columns.
+#'   outlier, used only under \code{robust = TRUE}. With
+#'   \code{adaptive_tau = TRUE} it is the lowest value the threshold can take.
+#' @param adaptive_tau Raise the threshold when the rejected entries
+#'   concentrate onto whole lines, which is how line-wise corruption shows.
+#'   A line that is then at least 90\% rejected is rejected whole. \code{tau}
+#'   in the result is the threshold used. \code{FALSE} keeps the threshold
+#'   fixed.
 #' @param n_restarts Number of refits under \code{robust = TRUE}, the one that
 #'   fits the kept entries best being returned.
 #' @param use_randomized_svd Use a randomized SVD in the \code{"nndsvd"}
@@ -93,7 +102,7 @@
 ntf <- function(X, n_components, init = c("nndsvd", "random"), B = NULL,
                 update = NULL, alpha = NULL, l1_ratio = 1, tol = 1e-6, max_iter = 200, random_state = 0,
                 force_all_finite = TRUE, robust = FALSE,
-                target_polish_tau = 1e-2, n_restarts = 1,
+                target_polish_tau = 1e-2, adaptive_tau = TRUE, n_restarts = 1,
                 use_randomized_svd = FALSE, dim_order = NULL,
                 shuffle = FALSE, warn_convergence = FALSE, verbose = 0) {
   require_backend()
@@ -109,9 +118,6 @@ ntf <- function(X, n_components, init = c("nndsvd", "random"), B = NULL,
   n_modes <- length(dim(X))
 
   robust <- isTRUE(robust)
-  if (robust && n_modes > 2L) {
-    stop("`robust = TRUE` is available for matrices only.", call. = FALSE)
-  }
   if (robust && !is.null(B)) {
     warning("`B` is ignored under `robust = TRUE`.", call. = FALSE)
     B <- NULL
@@ -130,6 +136,7 @@ ntf <- function(X, n_components, init = c("nndsvd", "random"), B = NULL,
     force_all_finite = isTRUE(force_all_finite),
     robust        = robust,
     target_polish_tau = target_polish_tau,
+    adaptive_tau  = isTRUE(adaptive_tau),
     n_restarts    = as_py_int(n_restarts, "n_restarts"),
     use_randomized_svd = isTRUE(use_randomized_svd),
     dim_order     = dim_order,
@@ -158,6 +165,8 @@ ntf <- function(X, n_components, init = c("nndsvd", "random"), B = NULL,
   if (robust) {
     out$outliers <- label_like(model$outliers_, X)
     out$used     <- label_like(model$used_, X)
+    out$tau      <- as.numeric(model$tau_)
+    if (!is.null(model$holdout_error_)) out$holdout_error <- as.numeric(model$holdout_error_)
   }
   out$call <- match.call()
   structure(out, class = "ntf")

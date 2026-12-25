@@ -193,11 +193,12 @@ est.used_               # True where an entry was used
 A few things to know before using it:
 
 - **It is not a free default.** On data with no outliers it still sets entries aside and costs accuracy, more so at high rank. If you do not know whether your data has outliers, fit without the flag first, compare, and look at `outliers_`.
-- **Matrices only.** It raises on a tensor, and ISM warns and fits without it.
+- **Tensors are checked before being returned.** A tensor is fitted on 90% of its entries, drawn at random, and judged on the other 10%; if its relative error there exceeds 0.05, `fit_transform` raises `UnverifiedFitError` instead of returning factors. `holdout_error_` holds that error. The check refuses mostly on sparse tensors, some sound fits included. Matrices are not checked this way. ISM warns and fits without the flag.
 - **Missing values** are supported and are never flagged.
 - **`init` has no effect** under `robust=True`, and the fit is reproducible when `random_state` is fixed, which it is by default.
 - **`relative_error`** is computed over the entries the fit used.
-- **Two settings.** `target_polish_tau` is the detection threshold; raise it towards 5e-2 for a sparse matrix whose corruption fills whole rows or columns. `n_restarts` repeats the final fit and keeps the best.
+- **The threshold adapts.** `target_polish_tau` is the lowest threshold. With `adaptive_tau=True`, the default, it is raised when the rejected entries concentrate onto whole rows or columns, which is how line-wise corruption shows; `tau_` holds the threshold used. `adaptive_tau=False` keeps it fixed.
+- **A fit can be refused.** When no refit stays on the scale of the data, `fit_transform` raises `DivergedFitError` instead of returning factors; `outliers_` is still set. `n_restarts` repeats the final fit and keeps the best.
 
 The method is described in [The Target Polish: A New Approach to Outlier-Resistant Non-Negative Matrix and Tensor Factorization](https://arxiv.org/abs/2507.10484) (arXiv:2507.10484). The design choices, their measurements and the known limits are in `experiments/robust_polish/DECISIONS.md`, with the experiments in `METHODS.md` beside it.
 

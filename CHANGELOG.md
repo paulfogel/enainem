@@ -4,6 +4,48 @@ What changes for someone using the package. The measurements and reasoning
 behind each choice are in `experiments/robust_polish/DECISIONS.md` and
 `METHODS.md`; the full history is in the git log.
 
+## 2.3.0 (2026-12-25)
+
+Changes to `robust=True` only. It now accepts tensors.
+
+### Changed
+
+- **The outlier threshold adapts.** New `adaptive_tau`, default `True`. A
+  fixed threshold misses corruption that fills whole rows or columns of a
+  sparse matrix, and nothing in the output says so. The threshold is now
+  raised above `target_polish_tau`, up to 0.5, while the rejected entries
+  concentrate onto whole lines beyond what chance explains; a line that is
+  at least 90% rejected is then rejected whole. Lines with fewer than 10
+  observed entries are not counted. `tau_` holds the threshold used. On data
+  without line-wise corruption the threshold does not move.
+  `adaptive_tau=False` keeps the fixed threshold.
+- **A fit that runs away is refused.** When no refit stays within 10 times
+  the largest observed value, after up to 8 further starts, `fit_transform`
+  raises `DivergedFitError` instead of returning factors. `outliers_`,
+  `used_` and `tau_` are still set. Before, such a fit was returned silently.
+- The masked solver no longer updates a loading that no kept entry
+  determines. Results are unchanged wherever every loading is determined.
+
+- **Tensors are accepted, behind a check.** A tensor is fitted on 90% of its
+  entries, drawn at random, and the fit is judged on the other 10%. Above a
+  relative error of 0.05 on those, `fit_transform` raises
+  `UnverifiedFitError`; otherwise the fit is extended to all entries from a
+  warm start. `holdout_error_` holds the error. The check refuses mostly on
+  sparse tensors, some sound fits included. Matrices are fitted as before.
+
+### Added
+
+- `enainem.DivergedFitError`, `enainem.UnverifiedFitError`.
+- `tau_` and `holdout_error_` on the estimator after a robust fit.
+- `experiments/robust_polish/`: numbered scripts for the measurements in
+  `DECISIONS.md`.
+
+### Changed (R package, 2.3.0)
+
+- `ntf()` gains `adaptive_tau`, returns `tau` and `holdout_error` under
+  `robust = TRUE`, and accepts tensors there.
+  Requires the Python package at 2.3.0 or later.
+
 ## 2.2.2 (2026-12-24)
 
 Documentation only; the code is the same as 2.2.1.

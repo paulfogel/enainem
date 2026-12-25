@@ -20,6 +20,7 @@ ntf(
   force_all_finite = TRUE,
   robust = FALSE,
   target_polish_tau = 0.01,
+  adaptive_tau = TRUE,
   n_restarts = 1,
   use_randomized_svd = FALSE,
   dim_order = NULL,
@@ -84,12 +85,22 @@ undetermined, and the backend warns.}
 \item{robust}{Fit without the outliers (Target Polish). Outlying entries
 are detected, masked, and the factors come from a refit on the entries
 that remain; \code{outliers} in the result marks the rejected entries.
-Matrices only. Not a free default: on data with no outliers it still
-removes entries and costs accuracy.}
+Not a free default: on data with no outliers it still removes entries
+and costs accuracy. Stops with an error when no refit stays on the scale
+of the data, rather than return factors that cannot be trusted. A tensor
+is fitted on 90\% of its entries and checked on the rest; the fit is
+refused with an error when its relative error on those exceeds 0.05, and
+\code{holdout_error} in the result holds that error.}
 
 \item{target_polish_tau}{Weight below which an entry is treated as an
-outlier, used only under \code{robust = TRUE}. Raise it towards 0.05 for
-a sparse matrix whose corruption fills whole rows or columns.}
+outlier, used only under \code{robust = TRUE}. With
+\code{adaptive_tau = TRUE} it is the lowest value the threshold can take.}
+
+\item{adaptive_tau}{Raise the threshold when the rejected entries
+concentrate onto whole lines, which is how line-wise corruption shows.
+A line that is then at least 90\% rejected is rejected whole. \code{tau}
+in the result is the threshold used. \code{FALSE} keeps the threshold
+fixed.}
 
 \item{n_restarts}{Number of refits under \code{robust = TRUE}, the one that
 fits the kept entries best being returned.}

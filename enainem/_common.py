@@ -25,6 +25,14 @@ class OptimizationWarning(UserWarning):
     """Custom warning to capture optimization problems"""
 
 
+class DivergedFitError(RuntimeError):
+    """Every refit of a robust fit ran away from the data; no solution exists."""
+
+
+class UnverifiedFitError(RuntimeError):
+    """A robust tensor fit failed its check on held-out entries."""
+
+
 def custom_showwarning(message, category, filename, lineno, file=None, line=None):
     print(f"{category.__name__}: {message}")
 

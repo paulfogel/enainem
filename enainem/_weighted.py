@@ -30,8 +30,9 @@ the sums over j into "all j" minus "the missing j" gives
     den[i] = HtH[r,r]                 - sum_{j in Z_i} h[j]^2
 
 The first two terms of num and the leading term of den are exactly what the
-unweighted solver computes, so the Khatri-Rao Gram identity still carries them
-and only the corrections are new. The sign of the num correction is positive
+unweighted solver computes -- in particular den keeps the row-independent
+HtH[r,r] -- so the Khatri-Rao Gram identity carries them, as it does in
+`_hals.py`, and only the corrections are new. The sign of the num correction is positive
 because X0 is zero at the missing entries, so subtracting their contribution
 leaves the model term behind. Both corrections vanish when nothing is missing.
 Cost is therefore proportional to how much is missing, not to the size of the
@@ -56,6 +57,7 @@ caller keeps the existing Cython path, which is left untouched.
 """
 
 import warnings
+from functools import reduce
 from typing import Tuple, Union
 
 import numpy as np
@@ -75,6 +77,9 @@ from sklearn.utils.validation import check_random_state
 # 4894 x 111 problem at rank 10; the crossover is flat, so the exact value
 # matters little.
 SPARSE_MAX_MISSING = 0.15
+
+# A denominator below this fraction of the unmasked one counts as zero.
+_DEAD = 1e-10
 
 
 def _unfold(T: NDArray, dim: int) -> NDArray:
@@ -199,7 +204,12 @@ def _fit_weighted_coordinate_descent(
             if use_sparse:
                 rows, cols = miss[dim]
                 X0Ht = Xd @ H
-                HtH = H.T @ H
+                # Khatri-Rao Gram identity; no gain for a matrix, large from
+                # three modes up. The MTTKRP above still needs H.
+                HtH = reduce(
+                    np.multiply,
+                    [B[i].T @ B[i] for i in range(n_dims) if i != dim],
+                )
                 any_missing = rows.size > 0
                 if any_missing:
                     # Gathered once per sweep rather than once per component.
@@ -229,6 +239,10 @@ def _fit_weighted_coordinate_descent(
                     b_new = np.maximum(
                         b_old - grad / np.maximum(den, EPSILON), 0.0
                     )
+                    if any_missing:
+                        # No observed entry carries this loading: den is the
+                        # rounding of a difference, so leave the loading alone.
+                        b_new = np.where(den > _DEAD * HtH[r, r], b_new, b_old)
                     B[dim][:, r] = b_new
                     if any_missing:
                         # Only column r moved, so the stored inner product is

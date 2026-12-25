@@ -17,14 +17,14 @@ library(enainem)
 install_enainem()      # installs the Python module, once
 ```
 
-`install_enainem()` writes to your filesystem, so it is never run automatically. It installs `enainem` (>= 2.2.1) from PyPI into the Python environment [reticulate](https://rstudio.github.io/reticulate/) manages.
+`install_enainem()` writes to your filesystem, so it is never run automatically. It installs `enainem` (>= 2.3.0) from PyPI into the Python environment [reticulate](https://rstudio.github.io/reticulate/) manages.
 
 If `enainem` is already installed for some Python on your machine, you can skip the second step: the package searches the interpreters on your `PATH` and binds to the first that has it. To see what it chose:
 
 ```r
 enainem_backend()
 #> $python  [1] "/usr/local/bin/python3"
-#> $version [1] "2.2.1"
+#> $version [1] "2.3.0"
 
 enainem_available()
 #> [1] TRUE
@@ -99,10 +99,16 @@ which(fit$outliers, arr.ind = TRUE)   # the entries that were rejected
 
 `fit$outliers` and `fit$used` are logical matrices shaped like `X`, and
 `fit$relative_error` is computed over the kept entries. `target_polish_tau`
-sets the detection threshold and `n_restarts` the number of refits. The flag
+sets the detection threshold and `n_restarts` the number of refits. With
+`adaptive_tau = TRUE`, the default, the threshold is raised when the rejected
+entries concentrate onto whole rows or columns, and `fit$tau` is the
+threshold used. A fit whose every refit runs away from the data stops with an
+error instead of returning factors. A tensor is fitted on 90% of its entries
+and checked on the rest: `fit$holdout_error` is its relative error there, and
+above 0.05 the fit stops with an error. The flag
 is not a free default: on data with no outliers it still removes entries and
 costs accuracy, so look at `fit$outliers` before trusting a fit. It is
-available for matrices only, and not for `ism()`. The main README describes
+not available for `ism()`. The main README describes
 its limits.
 
 ## Regularization
@@ -153,7 +159,7 @@ the one R function. Three things to know:
 
 - `dim_order` is counted from 1 in R, as R counts dimensions, and is an
   argument of `ntf()` only: the backend rejects it for a multi-view fit.
-- `robust`, `target_polish_tau` and `n_restarts` are arguments of `ntf()`
+- `robust`, `target_polish_tau`, `adaptive_tau` and `n_restarts` are arguments of `ntf()`
   only. The backend does not apply outlier resistance to ISM.
 - `alpha` and `l1_ratio`, the regularization arguments of `fit_transform`,
   are arguments of `ntf()` only. The backend ignores them for a multi-view

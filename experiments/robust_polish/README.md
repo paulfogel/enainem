@@ -14,6 +14,27 @@ Run from this directory. If enainem is not installed:
 
     ENAINEM=/path/to/enainem python3 exp1_lts_vs_polish.py
 
+Numbered scripts, 2.3.0. Each takes the repository path as its first
+argument: `python 19_matrix_design.py ../..`
+
+    01  stage-2 architecture (add `fixed` for the fixed threshold)
+    02  restarts and refit tolerance
+    04  rank misspecification, fixed threshold and adaptive side by side
+    05  threshold sweep, fixed threshold
+    06  polish center, mean against median
+    07  cost on uncontaminated data
+    08 to 17  how the adaptive rule was arrived at (prototypes outside the
+              package; 08, 13 and 15 need a copy with the tensor refusal
+              lifted)
+    19  other rates, magnitudes and shapes, fixed against adaptive
+    20  three-way data, solver called directly, and the conditioning diagnostic
+    21  sweep of the concentration constant
+    22  three-way: entries hidden after masking, and restart agreement
+    23  three-way: hide first, fit, judge on the hidden entries
+    24  the same on two other designs, cut frozen
+    25  three-way through the estimator, on the three designs
+    _harness.py  generators and scoring shared by 19 to 21
+
 Each script prints the table it measures and nothing else. Roughly 1 to 2
 minutes each on one core.
 
