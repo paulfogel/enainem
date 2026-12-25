@@ -21,8 +21,12 @@ Useful links:
 
 Authors:
 \itemize{
-  \item Christophe Geissler
   \item George Luta (\href{https://orcid.org/0000-0002-4035-7632}{ORCID})
+}
+
+Other contributors:
+\itemize{
+  \item Christophe Geissler (contributed to earlier versions) [contributor]
 }
 
 }

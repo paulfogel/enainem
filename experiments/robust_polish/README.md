@@ -33,6 +33,15 @@ argument: `python 19_matrix_design.py ../..`
     23  three-way: hide first, fit, judge on the hidden entries
     24  the same on two other designs, cut frozen
     25  three-way through the estimator, on the three designs
+    26  three draws of hidden entries per tensor: what a second draw buys,
+        and why good fits fail the check
+    27  a cold robust fit of the whole tensor against hold-out with warm
+        extension
+    28  a regular fit on 90% as a test of whether the polish is needed
+        (not adopted); cost of holding out
+    29  where the error sits in two poor fits that pass the check
+    30  the threshold rule on the two three-way designs chosen after it was
+        set, fixed threshold against rule
     _harness.py  generators and scoring shared by 19 to 21
 
 Each script prints the table it measures and nothing else. Roughly 1 to 2

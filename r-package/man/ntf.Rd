@@ -19,6 +19,7 @@ ntf(
   random_state = 0,
   force_all_finite = TRUE,
   robust = FALSE,
+  holdout = FALSE,
   target_polish_tau = 0.01,
   adaptive_tau = TRUE,
   n_restarts = 1,
@@ -88,9 +89,19 @@ that remain; \code{outliers} in the result marks the rejected entries.
 Not a free default: on data with no outliers it still removes entries
 and costs accuracy. Stops with an error when no refit stays on the scale
 of the data, rather than return factors that cannot be trusted. A tensor
-is fitted on 90\% of its entries and checked on the rest; the fit is
-refused with an error when its relative error on those exceeds 0.05, and
-\code{holdout_error} in the result holds that error.}
+is always fitted with entries held out (see \code{holdout}): a fit whose
+relative error on the hidden entries exceeds 0.05 is tried on a second
+random draw, and refused with an error if that fails too.}
+
+\item{holdout}{Hide a share of the observed entries, drawn at random, fit
+the rest, and report in \code{holdout_error} the relative error on the
+hidden entries; the fit then continues on all entries from where it
+stands. \code{TRUE} hides 10\%; a number in (0, 0.5] hides that share.
+The error says how well the model predicts entries it has not seen,
+which also makes it a criterion for choosing \code{n_components}. It is
+reported, not acted on, except for a robust tensor fit, which holds out
+10\% even when this is \code{FALSE}. A fit on part of the entries takes
+several times longer.}
 
 \item{target_polish_tau}{Weight below which an entry is treated as an
 outlier, used only under \code{robust = TRUE}. With
@@ -142,7 +153,7 @@ An object of class \code{"ntf"}: a list with elements
   \code{robust = TRUE} it also holds \code{outliers} and \code{used},
   logical matrices shaped like \code{X} marking the entries the fit
   rejected and kept, and \code{relative_error} is computed over the kept
-  entries.
+  entries. \code{holdout_error} is present whenever entries were held out.
 }
 \description{
 Factorizes a single non-negative array of any order into one loading matrix

@@ -90,9 +90,11 @@ _DIVERGENCE_FACTOR = 10.0
 _DIVERGENCE_RETRIES = 8
 
 # Tensors are fitted on all but this share of the observed entries, and the
-# fit is refused when its relative error on the hidden ones exceeds the cut.
+# fit is refused when its relative error on the hidden ones exceeds the cut on
+# each of this many random draws of hidden entries.
 _HOLDOUT = 0.10
 _HOLDOUT_CUT = 0.05
+_SPLITS = 2
 
 
 def _cim_weights(X: NDArray, B: list) -> NDArray:
@@ -400,20 +402,82 @@ def _fit_polished_coordinate_descent(
 
 
 def _fit_verified_polished(X, B, update, l1_reg, l2_reg, tol, max_iter,
-                           random_state, verbose, info=None, **settings):
+                           random_state, verbose, info=None, holdout=_HOLDOUT,
+                           refuse=True, **settings):
     """The robust fit, checked on entries hidden before anything else.
 
     A share of the observed entries is hidden, the robust fit runs on the
     rest, and it is judged on the hidden entries the detector's own rule does
-    not flag. An accepted fit is then refitted on everything, warm. Returns
-    what ``_fit_polished_coordinate_descent`` does with ``return_mask``.
+    not flag. An accepted fit is then refitted on everything, warm. With
+    ``refuse``, a fit that fails is tried once more on a new draw of hidden
+    entries before it is refused; without, the error is only reported.
+    Returns what ``_fit_polished_coordinate_descent`` does with
+    ``return_mask``.
     """
     from sklearn.utils import check_random_state
 
     observed = ~np.isnan(X)
     rng = check_random_state(random_state)
-    hidden = observed & (rng.random_sample(X.shape) < _HOLDOUT)
     info = {} if info is None else info
+    splits = _SPLITS if refuse else 1
+    failure = None
+    for _ in range(splits):
+        hidden = observed & (rng.random_sample(X.shape) < holdout)
+        info["holdout_error"] = None
+        try:
+            fit, n_iter, keep, error, n_judged = _fit_and_judge(
+                X, observed, hidden, [b.copy() for b in B], update, l1_reg,
+                l2_reg, tol, max_iter, random_state, verbose, info, settings,
+            )
+        except DivergedFitError as diverged:
+            failure = diverged
+            continue
+        info["holdout_error"] = error
+        if verbose >= 1:
+            print(f"hold-out: relative error {error:.3g} on {n_judged} "
+                  "hidden entries")
+        if error <= _HOLDOUT_CUT or not refuse:
+            failure = None
+            break
+        failure = UnverifiedFitError(
+            f"The fit explains the entries it was given but not the "
+            f"{n_judged} hidden from it: relative error {error:.3g} on "
+            f"those, above {_HOLDOUT_CUT}, on {splits} random draws of "
+            "hidden entries. No solution is returned. This happens mostly "
+            "on sparse tensors; a lower rank or a different random_state "
+            "may help."
+        )
+        failure.keep = keep
+    if failure is not None:
+        raise failure
+
+    # Accepted: everything but the flagged entries, warm from the accepted fit.
+    B, n_iter_final, scaled_violation, _ = _fit_weighted_coordinate_descent(
+        np.where(keep, X, np.nan), fit, update, l1_reg, l2_reg, _REFIT_TOL,
+        max_iter, random_state, verbose, shuffle=settings.get("shuffle", False),
+    )
+    finite = np.isfinite(X)
+    if _runaway(_peak(B), float(np.max(X[finite])) if finite.any() else 0.0):
+        refusal = DivergedFitError(
+            "The refit on all entries ran away from the data. No solution is "
+            "returned."
+        )
+        refusal.keep = keep
+        raise refusal
+    _zero_dead_lines(B, keep)
+    fitted = _generate_tensor(B)
+    relative_error = norm(X[keep] - fitted[keep]) / max(norm(X[keep]), EPSILON)
+    return (B, max(n_iter, n_iter_final), scaled_violation, relative_error, keep)
+
+
+def _fit_and_judge(X, observed, hidden, B, update, l1_reg, l2_reg, tol,
+                   max_iter, random_state, verbose, info, settings):
+    """Robust fit without `hidden`, and its error on the hidden entries.
+
+    Returns the factors, the iterations, the entries kept (the hidden ones
+    that are not flagged included), the error and the number of entries it
+    was measured on.
+    """
     try:
         B, n_iter, _, _, keep, _, B_stage1 = _fit_polished_coordinate_descent(
             np.where(hidden, np.nan, X), B, update, l1_reg, l2_reg, tol,
@@ -435,40 +499,11 @@ def _fit_verified_polished(X, B, update, l1_reg, l2_reg, tol, max_iter,
         dead = ~np.moveaxis(keep, dim, -1).any(-1) & np.moveaxis(seen, dim, -1).any(-1)
         np.moveaxis(flagged, dim, -1)[dead] |= np.moveaxis(hidden, dim, -1)[dead]
     judged = hidden & ~flagged
-    keep = keep | judged
 
     fitted = _generate_tensor(B)
     error = (norm(X[judged] - fitted[judged]) / max(norm(X[judged]), EPSILON)
              if judged.any() else np.inf)
-    info["holdout_error"] = float(error)
-    if not error <= _HOLDOUT_CUT:
-        refusal = UnverifiedFitError(
-            f"The fit explains the entries it was given but not the "
-            f"{int(judged.sum())} hidden from it: relative error {error:.3g} "
-            f"on those, above {_HOLDOUT_CUT}. No solution is returned. This "
-            "happens mostly on sparse tensors; a lower rank or a different "
-            "random_state may help."
-        )
-        refusal.keep = keep
-        raise refusal
-
-    # Accepted: everything but the flagged entries, warm from the accepted fit.
-    B, n_iter_final, scaled_violation, _ = _fit_weighted_coordinate_descent(
-        np.where(keep, X, np.nan), B, update, l1_reg, l2_reg, _REFIT_TOL,
-        max_iter, random_state, verbose, shuffle=settings.get("shuffle", False),
-    )
-    finite = np.isfinite(X)
-    if _runaway(_peak(B), float(np.max(X[finite])) if finite.any() else 0.0):
-        refusal = DivergedFitError(
-            "The refit on all entries ran away from the data. No solution is "
-            "returned."
-        )
-        refusal.keep = keep
-        raise refusal
-    _zero_dead_lines(B, keep)
-    fitted = _generate_tensor(B)
-    relative_error = norm(X[keep] - fitted[keep]) / max(norm(X[keep]), EPSILON)
-    return (B, max(n_iter, n_iter_final), scaled_violation, relative_error, keep)
+    return B, n_iter, keep | judged, float(error), int(judged.sum())
 
 
 def _concentration(keep, observed, threshold=_CONCENTRATED):

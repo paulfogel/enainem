@@ -211,7 +211,7 @@ enainem_available <- function() {
 #' }
 #' @export
 install_enainem <- function(envname = NULL, method = "auto", ...) {
-  reticulate::py_install("enainem>=2.3.0", envname = envname,
+  reticulate::py_install("enainem>=2.4.0", envname = envname,
                          method = method, ...)
   .state$python <- NULL   # discovery must run again against the new install
   .state$version_ok <- NULL

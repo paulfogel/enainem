@@ -30,6 +30,7 @@ according to which matrix was used; each figure below says which.
 | refit    | a run-away refit is refused, never returned          | 12      |
 | scope    | not ISM; tensors through the check of section 13    | 10      |
 | scope    | tensors accepted behind a check on held-out entries  | 13      |
+| check    | a second draw before refusing; `holdout` as validation | 14      |
 
 ---
 
@@ -315,9 +316,21 @@ replicates per cell, 120 x 25, rank 3 unless stated):
 No fit is refused under the adaptive rule in this design, and no honest
 entry is flagged in a contaminated cell.
 
+**On designs chosen afterwards** (`30`, 2.4.0). The rule, unchanged, on the
+two three-way designs of `24`, 10 replicates per cell. Fixed threshold:
+sparse arrays corrupted along fibers are missed entirely in 10 of 10 at both
+ranks of design A and 2 of 10 at rank 4 of design B, a slice in 2 of 10 at
+rank 3 of design A. With the rule: no blind fit; detection complete in every
+contaminated cell of B and in all but the two sparse fiber cells of A
+(smallest share 91% and 95%); no honest entry of a contaminated array
+flagged. Against it: on arrays without outliers the rule leaves its first
+rung in 1 of 40 fits of A and 3 of 40 of B, all dense, flagging up to 1,808
+honest entries against 1,517. It does so in 0 of 60 on the design it was set
+on, so "does not move on clean data" holds there and not in general.
+
 **Limits.** Tried only on generated data and one real table, on which the
 threshold does not move. The constants (0.90, 10 entries, 0.01, the ladder)
-were set on this design; `21_kappa_sweep.py` sweeps the first.
+were set on the matrix design; `21_kappa_sweep.py` sweeps the first.
 
 ## 12. A run-away refit is refused (2.3.0)
 
@@ -379,7 +392,8 @@ fixed beforehand (`24`): another shape and ranks, and another generator,
 noise level and outlier magnitude. Over those 640 fits: 34 poor fits, 33
 refused, 1 accepted (error 0.125); 51 of 593 good fits refused, all sparse.
 
-Through the estimator, whose random split differs (`25`, 640 fits):
+Through the estimator, whose random split differs (`25`, 640 fits), as of
+2.3.0, with a single draw (section 14 gives the counts with two):
 
 | design | run-away | unverified | accepted good | accepted poor |
 |---|---|---|---|---|
@@ -397,6 +411,110 @@ verdict depends on the random split: the same two designs gave no accepted
 poor fit under the split of script 24. Sparse tensors are refused often,
 including sound fits: 58 + 6 of 160 in the first design. Generated data
 only.
+
+## 14. A second draw, and `holdout` as validation (2.4.0)
+
+**Decisions.**
+
+1. A robust tensor fit that fails its check is checked once more, on a
+   second random draw of hidden entries, each draw a complete cold robust
+   fit on its own 90%. It is refused only if both fail (`_SPLITS = 2`). A
+   fit accepted on its first draw is what 2.3.0 returned.
+2. New parameter `holdout`: False, True (10%) or a share in (0, 0.5]. The
+   regular fit, or the robust fit of a matrix, is made on the entries that
+   are not hidden, its relative error on the hidden ones goes to
+   `holdout_error_`, and it continues on all entries from where it stands.
+   The error is reported and nothing is refused on it. A robust tensor fit
+   keeps its check at 10% when `holdout` is False.
+3. `robust=True` stays unconditional. Skipping the Target Polish when a
+   regular fit predicts the hidden entries well was measured and rejected.
+
+**Why a second draw** (`26`, 320 tensors, three draws each). The verdict
+depends on the draw: 229 tensors pass all three draws, 29 none, and 62, all
+sparse, pass some and fail others.
+
+| draws tried | accepted | of which poor | refused |
+|---|---|---|---|
+| 1 (2.3.0) | 259 | 1 | 61 |
+| up to 2 | 272 | 1 | 48 |
+| up to 3 | 291 | 2 | 29 |
+
+Of the 32 fits a third draw recovers, 17 have a final NRMSE below 0.02, 14
+between 0.02 and 0.1, 1 is poor. Two draws take the gain that came with no
+further poor fit. Requiring 2 of 3 draws to pass accepts 258 with no poor
+fit and refuses 62: nothing recovered, at three times the cost.
+
+Through the estimator (`25`, 640 fits), with two draws:
+
+| design | run-away | unverified | accepted good | accepted poor |
+|---|---|---|---|---|
+| 40 x 25 x 12, ranks 3, 15, 20 replicates | 4 | 36 | 279 | 1 (0.29) |
+| 60 x 30 x 20, ranks 3, 10 | 4 | 16 | 139 | 1 (0.83) |
+| 25 x 40 x 15, ranks 4, 8, other generator | 0 | 0 | 160 | 0 |
+
+Refusals fall from 98 to 60 of 640; the two accepted poor fits are the same
+two; an accepted fit is good in 578 of 580 cases.
+
+**What does not explain the refusals of good fits** (`26`).
+
+- Outliers among the hidden entries. Of the 38 good fits refused on the
+  first draw, none had a planted outlier left among the scored entries, and
+  removing the planted outliers from the score brought none under the cut.
+  13 of the 38 are tensors without any outlier.
+- Lines emptied by the draw. Among the 62 tensors whose draws disagree, the
+  passing draws have fewer emptied lines in 28, more in 29; choosing the
+  draw with the fewest before fitting accepts 256 against 259 for the first
+  draw.
+
+What the refusals are: all 38 on sparse tensors; 30 have a final NRMSE
+between 0.02 and 0.1, which the 0.1 used here to call a fit good is lenient
+about; 8 are below 0.02. The check scores the fit on 90%, and what is
+returned is its warm extension to all entries, which can be better.
+
+**A cold fit of the whole tensor is not better** (`27`, same 320 tensors).
+Cold on every entry: 292 good, 28 poor, no run-away. Hold-out with warm
+extension, before the check decides: 296 good, 18 poor, 6 run-away. The two
+disagree on 26 tensors, the warm route being the good one in 17. Both flag
+the same entries: with outliers present, no honest entry masked and no
+outlier missed by either; without, the same honest tail trimmed (medians of
+536 against 541 entries on dense tensors, 118 against 114 on sparse). Agreement between the two solutions
+is not a usable gate: above 0.10 it marks only poor solutions, but 20 of
+35, and added to the check it removes 8 good fits and no poor one.
+
+**The blind spot.** The check scores the fit on hidden entries the
+detector's rule does not flag. It therefore verifies that the fit
+generalizes to entries of the kind that were kept, never the decision to
+discard. On a tensor without outliers the detector trims the largest honest
+values: the median number of honest entries masked is 0 in every cell with
+outliers, and 536 (dense) and 118 (sparse) without (`27`). Dense tensors do
+not suffer from it. On a sparse one the refit can then be wrong about what
+was removed (`29`): two poor fits that passed had a relative error of 0.04
+and 0.01 on the entries kept and 0.74 and 0.32 on the 0.8% and 1.5% masked,
+which carry 95% and 100% of the squared error; in the first, 6 flagged
+entries of 1,243 hidden separate a score of 0.039 from 0.409. More draws do
+not help, and neither does fitting the whole tensor cold. Open.
+
+**Why the Target Polish is not made conditional** (`28`). The idea: fit
+regularly on 90%, score on all hidden entries, and skip the polish when
+they are predicted well, which would remove the blind spot at its source.
+Scattered and fiber outliers fail that test at every magnitude and count
+tried, 5 outliers in 12,000 entries included (lowest error 0.33, against
+0.025 at most for a clean dense tensor). A contaminated slice or column
+passes it: it is a rank-one pattern that the regular fit reproduces, so its
+hidden entries are predicted. 233 of 240 contaminated-slice tensors and 179
+of 640 contaminated-column matrices pass. Scoring line by line and taking
+the median closes it on dense data and leaves 13 of 480 tensors and 12 of
+800 matrices, all with outliers at 3 or 6 times the maximum and nearly all
+with a poor regular fit. The polish handles those cases without a miss, so
+the conditional rule would trade a rare failure for a regression.
+
+**Cost of `holdout`** (`28`). The fit on 90% takes about 9 times a regular
+fit at rank 15 (543 against 62 ms on a dense 40 x 25 x 12): with entries
+hidden the masked solver replaces fast HALS. The continuation on all entries is not
+shortened by the warm start in this design, where both reach `max_iter`.
+
+**Limits.** One tensor shape for sections on draws, cold against warm and
+the blind spot; generated data only; the cut of 0.05 was not re-tuned.
 
 ## Outside `_polish.py`
 

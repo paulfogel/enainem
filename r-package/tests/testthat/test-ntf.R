@@ -236,3 +236,19 @@ test_that("shuffle makes the fit depend on the seed, reproducibly", {
   expect_false(identical(f(shuffle = TRUE, random_state = 3), f(shuffle = TRUE, random_state = 4)))
 })
 
+test_that("holdout reports how hidden entries are predicted", {
+  skip_without_backend()
+  set.seed(4)
+  W <- matrix(rexp(60 * 3), 60); H <- matrix(rexp(20 * 3), 20)
+  X <- W %*% t(H) + 0.01 * matrix(runif(60 * 20), 60)
+  expect_null(ntf(X, n_components = 3)$holdout_error)
+  fit <- ntf(X, n_components = 3, holdout = TRUE)
+  expect_lt(fit$holdout_error, 0.05)
+  low <- ntf(X, n_components = 1, holdout = 0.2)
+  expect_gt(low$holdout_error, 10 * fit$holdout_error)
+  expect_error(ntf(X, n_components = 3, holdout = 0.7), "holdout")
+  expect_error(ntf(X, n_components = 3, holdout = "yes"), "holdout")
+  # a robust matrix fit is held out on request only
+  expect_null(ntf(X, n_components = 3, robust = TRUE)$holdout_error)
+  expect_lt(ntf(X, n_components = 3, robust = TRUE, holdout = TRUE)$holdout_error, 0.05)
+})

@@ -47,9 +47,18 @@
 #'   Not a free default: on data with no outliers it still removes entries
 #'   and costs accuracy. Stops with an error when no refit stays on the scale
 #'   of the data, rather than return factors that cannot be trusted. A tensor
-#'   is fitted on 90\% of its entries and checked on the rest; the fit is
-#'   refused with an error when its relative error on those exceeds 0.05, and
-#'   \code{holdout_error} in the result holds that error.
+#'   is always fitted with entries held out (see \code{holdout}): a fit whose
+#'   relative error on the hidden entries exceeds 0.05 is tried on a second
+#'   random draw, and refused with an error if that fails too.
+#' @param holdout Hide a share of the observed entries, drawn at random, fit
+#'   the rest, and report in \code{holdout_error} the relative error on the
+#'   hidden entries; the fit then continues on all entries from where it
+#'   stands. \code{TRUE} hides 10\%; a number in (0, 0.5] hides that share.
+#'   The error says how well the model predicts entries it has not seen,
+#'   which also makes it a criterion for choosing \code{n_components}. It is
+#'   reported, not acted on, except for a robust tensor fit, which holds out
+#'   10\% even when this is \code{FALSE}. A fit on part of the entries takes
+#'   several times longer.
 #' @param target_polish_tau Weight below which an entry is treated as an
 #'   outlier, used only under \code{robust = TRUE}. With
 #'   \code{adaptive_tau = TRUE} it is the lowest value the threshold can take.
@@ -86,7 +95,7 @@
 #'   \code{robust = TRUE} it also holds \code{outliers} and \code{used},
 #'   logical matrices shaped like \code{X} marking the entries the fit
 #'   rejected and kept, and \code{relative_error} is computed over the kept
-#'   entries.
+#'   entries. \code{holdout_error} is present whenever entries were held out.
 #'
 #' @seealso \code{\link{ism}} for the multi-view case.
 #'
@@ -101,7 +110,7 @@
 #' @export
 ntf <- function(X, n_components, init = c("nndsvd", "random"), B = NULL,
                 update = NULL, alpha = NULL, l1_ratio = 1, tol = 1e-6, max_iter = 200, random_state = 0,
-                force_all_finite = TRUE, robust = FALSE,
+                force_all_finite = TRUE, robust = FALSE, holdout = FALSE,
                 target_polish_tau = 1e-2, adaptive_tau = TRUE, n_restarts = 1,
                 use_randomized_svd = FALSE, dim_order = NULL,
                 shuffle = FALSE, warn_convergence = FALSE, verbose = 0) {
@@ -118,6 +127,15 @@ ntf <- function(X, n_components, init = c("nndsvd", "random"), B = NULL,
   n_modes <- length(dim(X))
 
   robust <- isTRUE(robust)
+  if (!is.logical(holdout)) {
+    if (!is.numeric(holdout) || length(holdout) != 1L || is.na(holdout) ||
+        holdout <= 0 || holdout > 0.5) {
+      stop("`holdout` must be TRUE, FALSE or a number in (0, 0.5].", call. = FALSE)
+    }
+    holdout <- as.numeric(holdout)
+  } else {
+    holdout <- isTRUE(holdout)
+  }
   if (robust && !is.null(B)) {
     warning("`B` is ignored under `robust = TRUE`.", call. = FALSE)
     B <- NULL
@@ -135,6 +153,7 @@ ntf <- function(X, n_components, init = c("nndsvd", "random"), B = NULL,
     random_state  = as_py_int(random_state, "random_state"),
     force_all_finite = isTRUE(force_all_finite),
     robust        = robust,
+    holdout       = holdout,
     target_polish_tau = target_polish_tau,
     adaptive_tau  = isTRUE(adaptive_tau),
     n_restarts    = as_py_int(n_restarts, "n_restarts"),
@@ -166,7 +185,10 @@ ntf <- function(X, n_components, init = c("nndsvd", "random"), B = NULL,
     out$outliers <- label_like(model$outliers_, X)
     out$used     <- label_like(model$used_, X)
     out$tau      <- as.numeric(model$tau_)
-    if (!is.null(model$holdout_error_)) out$holdout_error <- as.numeric(model$holdout_error_)
+  }
+  if (reticulate::py_has_attr(model, "holdout_error_") &&
+      !is.null(model$holdout_error_)) {
+    out$holdout_error <- as.numeric(model$holdout_error_)
   }
   out$call <- match.call()
   structure(out, class = "ntf")

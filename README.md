@@ -139,6 +139,27 @@ The implementation is a weighted variant of fast-HALS. Under a mask the normal e
 
 NTF is more permissive: an entirely unobserved slice there leaves only that factor row undetermined, which is a warning rather than an error.
 
+## Held-out validation
+
+`holdout=True` hides 10% of the observed entries, drawn at random, fits the rest, and reports in `holdout_error_` the relative error on the hidden entries. The fit then continues on all entries from where it stands, so what is returned is a fit of the whole data. A number in (0, 0.5] hides that share instead.
+
+```python
+model = EnAInem(n_components=3, holdout=True)
+res = model.fit_transform(X)
+model.holdout_error_      # how well entries the fit never saw are predicted
+```
+
+The error on the fitted entries always falls as components are added; the error on hidden entries does not, which makes it a criterion for choosing `n_components`:
+
+```python
+for k in range(1, 8):
+    model = EnAInem(n_components=k, holdout=True)
+    model.fit_transform(X)
+    print(k, model.holdout_error_)
+```
+
+The error is reported and nothing is refused on it. It works for matrices and tensors, with or without missing values, and not for ISM. A fit on part of the entries cannot use the fast algorithm, so expect it to take several times longer than the regular fit.
+
 ## Regularization
 
 A matrix or tensor fit can be penalized mode by mode, to make chosen factors sparse or to shrink them. `alpha` takes one value per mode, between 0 and 1, and zero leaves a mode alone. `l1_ratio` sets the kind of penalty: 1, the default, is L1 and makes the penalized factors sparse; 0 is L2; between, a mix.
@@ -193,7 +214,7 @@ est.used_               # True where an entry was used
 A few things to know before using it:
 
 - **It is not a free default.** On data with no outliers it still sets entries aside and costs accuracy, more so at high rank. If you do not know whether your data has outliers, fit without the flag first, compare, and look at `outliers_`.
-- **Tensors are checked before being returned.** A tensor is fitted on 90% of its entries, drawn at random, and judged on the other 10%; if its relative error there exceeds 0.05, `fit_transform` raises `UnverifiedFitError` instead of returning factors. `holdout_error_` holds that error. The check refuses mostly on sparse tensors, some sound fits included. Matrices are not checked this way. ISM warns and fits without the flag.
+- **Tensors are checked before being returned.** A tensor is fitted on 90% of its entries, drawn at random, and judged on the other 10%; if its relative error there exceeds 0.05, the check is repeated on a second random draw, and if that fails too `fit_transform` raises `UnverifiedFitError` instead of returning factors. `holdout_error_` holds the error. The check refuses mostly on sparse tensors, some sound fits included. A matrix is held out only on request, with `holdout=True`, and its error is reported, never acted on. ISM warns and fits without the flag.
 - **Missing values** are supported and are never flagged.
 - **`init` has no effect** under `robust=True`, and the fit is reproducible when `random_state` is fixed, which it is by default.
 - **`relative_error`** is computed over the entries the fit used.
@@ -270,5 +291,6 @@ MIT. See [LICENSE](LICENSE).
 ## Authors
 
 - **Paul Fogel**
-- **Christophe Geissler**
 - **George Luta**
+
+Christophe Geissler contributed to earlier versions of the package.

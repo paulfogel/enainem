@@ -104,12 +104,23 @@ sets the detection threshold and `n_restarts` the number of refits. With
 entries concentrate onto whole rows or columns, and `fit$tau` is the
 threshold used. A fit whose every refit runs away from the data stops with an
 error instead of returning factors. A tensor is fitted on 90% of its entries
-and checked on the rest: `fit$holdout_error` is its relative error there, and
-above 0.05 the fit stops with an error. The flag
+and checked on the rest: `fit$holdout_error` is its relative error there;
+above 0.05 a second random draw is tried, and if that fails too the fit stops
+with an error. The flag
 is not a free default: on data with no outliers it still removes entries and
 costs accuracy, so look at `fit$outliers` before trusting a fit. It is
 not available for `ism()`. The main README describes
 its limits.
+
+## Held-out validation
+
+`holdout = TRUE` hides 10% of the observed entries, fits the rest, and returns in `fit$holdout_error` the relative error on the hidden entries; the fit then continues on all entries. A number in (0, 0.5] hides that share. The error on hidden entries does not keep falling as components are added, which makes it a criterion for choosing `n_components`:
+
+```r
+sapply(1:7, function(k) ntf(X, n_components = k, holdout = TRUE)$holdout_error)
+```
+
+It is reported and nothing is refused on it. Expect such a fit to take several times longer than the regular one.
 
 ## Regularization
 

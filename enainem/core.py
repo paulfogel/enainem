@@ -1,10 +1,9 @@
 """
 Created on Fri Jan 17 10:10:00 2025
-Version: 1.3.5
 
-@authors: Paul Fogel, Christophe Geissler & George Luta
-@E-mail: paul.fogel@forvismazars.com
-@Github: https://github.com/Advestis/enAInem/tree/main
+@authors: Paul Fogel & George Luta
+@E-mail: paul_fogel@hotmail.com
+@Github: https://github.com/paulfogel/enainem
 
 The class EnAInem is an extension of the class NMF from scikit-learn:
   - Tensors of any order (Fast HALS)
@@ -74,22 +73,26 @@ from ._common import (
     _generate_tensor,
 )
 from ._hals import _fit_coordinate_descent
+from ._holdout import _fit_with_holdout, _fraction
 from ._init import _SVD_SEED, _initialize_ntf, _nndsvd, _svd
 from ._ism import Concat, Embed, View, _fit_integrate_sources
 from ._polish import _fit_polished_coordinate_descent, _fit_verified_polished
 
 
-def _polished_with_mask(*args, verify=False, **kwargs):
+def _polished_with_mask(*args, verify=False, holdout=None, refuse=True,
+                        **kwargs):
     """Run the robust solver and keep what the four-tuple has no room for.
 
-    The mask, the threshold used and, for a tensor, the error on the held-out
-    entries are stashed here and picked up by ``fit_transform``, on a refused
+    The mask, the threshold used and, when entries were held out, the error
+    on them are stashed here and picked up by ``fit_transform``, on a refused
     fit too.
     """
     info = {}
     try:
         if verify:
-            out = _fit_verified_polished(*args, info=info, **kwargs)
+            share = {} if not holdout else {"holdout": holdout}
+            out = _fit_verified_polished(*args, info=info, refuse=refuse,
+                                         **share, **kwargs)
         else:
             out = _fit_polished_coordinate_descent(*args, return_mask=True,
                                                    info=info, **kwargs)
@@ -226,15 +229,27 @@ class EnAInem(BaseEstimator):
         were rejected. Raises ``DivergedFitError`` when no refit stays on the
         scale of the data, rather than return factors that cannot be trusted.
 
-        A tensor is fitted on 90% of its entries, drawn at random, and checked
-        on the rest before being refitted on all of them; a fit whose relative
-        error on the hidden entries exceeds 0.05 raises
-        ``UnverifiedFitError``. ``holdout_error_`` holds that error. The check
-        refuses mostly on sparse tensors, including some sound fits.
+        A tensor is always fitted with entries held out (see ``holdout``):
+        a fit whose relative error on the hidden entries exceeds 0.05 is
+        tried on a second random draw, and raises ``UnverifiedFitError`` if
+        that fails too. The check refuses mostly on sparse tensors, including
+        some sound fits.
 
         Not a free default: on data with no outliers it still trims, costing
         about 20% in accuracy at low rank and considerably more at high rank.
         ``init`` has no effect when this is set; see its entry above.
+
+    holdout : bool or float, default=False
+        Hide a share of the observed entries, drawn at random, fit the rest,
+        and report in ``holdout_error_`` the relative error on the hidden
+        entries; the fit then continues on all entries from where it stands.
+        True hides 10%; a number in (0, 0.5] hides that share. The error says
+        how well the model predicts entries it has not seen, which also makes
+        it a criterion for choosing ``n_components``. It is reported, not
+        acted on, except for a robust tensor fit (see ``robust``), which
+        holds out 10% even when this is False. A fit on part of the entries
+        cannot use the fast algorithm and takes several times longer. NTF
+        only.
 
     target_polish_tau : float, default=1e-2
         Weight below which an entry is treated as an outlier, used only when
@@ -319,6 +334,7 @@ class EnAInem(BaseEstimator):
         "update_embed": ["boolean"],
         "H_mask": [list, None],
         "robust": ["boolean"],
+        "holdout": ["boolean", Interval(Real, 0, 0.5, closed="right")],
         "target_polish_tau": [Interval(Real, 0, 1, closed="neither")],
         "adaptive_tau": ["boolean"],
         "n_restarts": [Interval(Integral, 1, None, closed="left")],
@@ -346,6 +362,7 @@ class EnAInem(BaseEstimator):
         update_embed=True,
         H_mask=None,
         robust=False,
+        holdout=False,
         target_polish_tau=1e-2,
         adaptive_tau=True,
         n_restarts=1,
@@ -369,6 +386,7 @@ class EnAInem(BaseEstimator):
         self.update_embed = update_embed
         self.H_mask = H_mask
         self.robust = robust
+        self.holdout = holdout
         self.target_polish_tau = target_polish_tau
         self.adaptive_tau = adaptive_tau
         self.n_restarts = n_restarts
@@ -544,19 +562,25 @@ class EnAInem(BaseEstimator):
             # Fast HALS
             if verbose >= 1:
                 print("Applying fast hals...")
+            share = _fraction(self.holdout)
+            start = None
             if B is None:
                 # robust=True discards this start for every updatable mode, so
                 # computing an SVD here would be pure waste; the cheap random
                 # start carries the shapes the solver reads off it.
                 init = "random" if self.robust else self.init
-                B = _initialize_ntf(
-                    X,
-                    self.n_components,
-                    self.dim_order,
-                    init,
-                    self.use_randomized_svd,
-                    random_state=self.random_state
-                )
+
+                def start(data):
+                    return _initialize_ntf(
+                        data, self.n_components, self.dim_order, init,
+                        self.use_randomized_svd,
+                        random_state=self.random_state,
+                    )
+
+                # With entries held out, the regular fit builds its start
+                # from the data without them, inside the solver.
+                if self.robust or not share:
+                    B = start(X)
             l1_reg, l2_reg = self._compute_regularization(X, alpha, l1_ratio)
             solver = _fit_coordinate_descent
             if self.robust:
@@ -571,11 +595,19 @@ class EnAInem(BaseEstimator):
                         stacklevel=2,
                     )
             extra = {"shuffle": self.shuffle}
+            held = {}
             if self.robust:
+                # A tensor is checked and can be refused; a matrix is checked
+                # only on request, and its error only reported.
                 extra.update(target_polish_tau=self.target_polish_tau,
                              adaptive_tau=self.adaptive_tau,
                              n_restarts=self.n_restarts,
-                             verify=X.ndim > 2)
+                             verify=X.ndim > 2 or share > 0,
+                             holdout=share, refuse=X.ndim > 2)
+            elif share:
+                solver = _fit_with_holdout
+                extra.update(fraction=share, info=held,
+                             start=start if B is None else None)
             try:
                 B, n_iter, violation, relative_error = solver(
                     X,
@@ -599,6 +631,8 @@ class EnAInem(BaseEstimator):
                     self.tau_ = _polished_with_mask.last_tau
                     self.holdout_error_ = _polished_with_mask.last_holdout
                     _polished_with_mask.last_mask = None
+                if "holdout_error" in held:
+                    self.holdout_error_ = held["holdout_error"]
             res = {
                 "B": B,
                 "n_iter": n_iter,
@@ -614,6 +648,9 @@ class EnAInem(BaseEstimator):
                 print("fast-hals applied.")
             return res
         elif isinstance(X, list):
+            if self.holdout:
+                warnings.warn("holdout applies to NTF only and is ignored for"
+                              " ISM.", UserWarning, stacklevel=2)
             # Validate X, B and update
             B, update = self._check_params_ism(X, B, update, self.H_mask)    
             

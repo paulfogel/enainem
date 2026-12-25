@@ -4,6 +4,38 @@ What changes for someone using the package. The measurements and reasoning
 behind each choice are in `experiments/robust_polish/DECISIONS.md` and
 `METHODS.md`; the full history is in the git log.
 
+## 2.4.0 (2026-12-25)
+
+### Added
+
+- **Held-out validation.** New `holdout`, default `False`. `True` hides 10%
+  of the observed entries, drawn at random, fits the rest, and reports in
+  `holdout_error_` the relative error on the hidden entries; the fit then
+  continues on all entries from where it stands. A number in (0, 0.5] hides
+  that share. It applies to matrices and tensors, with or without
+  `robust=True`, and is reported, not acted on. The error on hidden entries
+  is a criterion for choosing `n_components`. NTF only; ISM warns and ignores
+  it. In R: `ntf(..., holdout = TRUE)` and `fit$holdout_error`.
+
+### Changed
+
+- **A robust tensor fit gets a second draw.** A tensor that fails its check
+  on held-out entries is now checked again on a second random draw of hidden
+  entries, and refused only if both fail. A fit accepted on its first draw is
+  unchanged. On the 320 tensors of the measurement the refusals fall from 61
+  to 48 with no further poor fit accepted
+  (`experiments/robust_polish/26_holdout_draws.py`).
+- Package metadata: Christophe Geissler is credited as a contributor to
+  earlier versions (R role `ctb`; named in the README), no longer as an author.
+
+### Corrected
+
+- The 2.3.0 entry says that without line-wise corruption the threshold does
+  not move. That holds on the design the rule was set on. On two tensor
+  designs tried since, it rose by one or two steps in 4 of 80 fits without
+  outliers, with a few hundred more entries set aside
+  (`experiments/robust_polish/30_rule_on_later_designs.py`).
+
 ## 2.3.0 (2026-12-25)
 
 Changes to `robust=True` only. It now accepts tensors.

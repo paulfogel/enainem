@@ -3,7 +3,8 @@
 arXiv:2507.10484 specifies the global MEDIAN in the polished target, Eq. 9,
 "due to its greater robustness to outliers". enainem/_polish.py uses the MEAN,
 in both the complete-data and the masked stage-1 path. This settles which is
-right by measurement rather than by assertion.
+right by measurement rather than by assertion. Both run with the threshold rule,
+the default.
 
 Builds a median-centred COPY of the package under /tmp and runs both through
 the public API. The repository is not modified.
@@ -64,7 +65,7 @@ for sparse in (False, True):
             else:
                 bad[:, rr.choice(25, 3, replace=False)] = True
             Xc = X.copy(); Xc[bad] = X.max() * 12
-            m = EnAInem(n_components=3, robust=True, adaptive_tau=False, random_state=1000 + rep)
+            m = EnAInem(n_components=3, robust=True, random_state=1000 + rep)
             r = m.fit_transform(Xc)
             rec = r["B"][0] @ r["B"][1].T
             ca.append(100 * (m.outliers_ & bad).sum() / bad.sum())
@@ -79,7 +80,7 @@ try:
 except OSError as exc:
     print(f"\nPMC arrays not found ({exc}); synthetic cells above still stand.")
 else:
-    m = EnAInem(n_components=10, robust=True, adaptive_tau=False, random_state=2); m.fit_transform(C)
+    m = EnAInem(n_components=10, robust=True, random_state=2); m.fit_transform(C)
     nz = int((C > 0).sum())
     print(f"\nPMC untouched: discards {int(m.outliers_.sum())} of {nz} nonzero "
           f"({100 * m.outliers_.sum() / nz:.2f}%)")
