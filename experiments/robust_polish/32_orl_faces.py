@@ -33,10 +33,11 @@ Run:  python 32_orl_faces.py /path/to/repo /path/to/ORL [draws] [methods] [init]
       methods: any of h (fast-HALS), r (robust), w (weighted CIM); default hrw
       init: nndsvda (default), nndsvd or random
 
-      python 32_orl_faces.py /path/to/repo /path/to/ORL figure [file] [image] [init]
+      python 32_orl_faces.py /path/to/repo /path/to/ORL figure [file] [image] [init] [components]
       draws one image (default the first) for both corruptions, noise draw 0:
-      original, corrupted, ordinary fit, robust fit, pixels set aside; saved
-      to `file` (default orl_example.png). Needs matplotlib.
+      original, corrupted, ordinary fit, robust fit, the ordinary fit of the
+      clean images for reference, pixels set aside; saved to `file` (default orl_example.png). 40 components unless another
+      number is given. Needs matplotlib.
 """
 import os, sys, time, warnings
 warnings.filterwarnings("ignore")
@@ -46,6 +47,7 @@ if FIGURE:
     OUT = sys.argv[4] if len(sys.argv) > 4 else "orl_example.png"
     FACE = int(sys.argv[5]) if len(sys.argv) > 5 else 0
     INIT = sys.argv[6] if len(sys.argv) > 6 else "nndsvda"
+    COMPONENTS = int(sys.argv[7]) if len(sys.argv) > 7 else None
 else:
     DRAWS = int(sys.argv[3]) if len(sys.argv) > 3 else 10
     METHODS = sys.argv[4] if len(sys.argv) > 4 else "hrw"
@@ -132,9 +134,14 @@ def figure(X):
     import matplotlib.pyplot as plt
     plt.rcParams.update({"font.size": 9, "axes.titlesize": 9, "axes.labelsize": 9, "savefig.dpi": 400,
                          "savefig.bbox": "tight", "savefig.pad_inches": 0.06})
-    settings = dict(n_components=RANK, init=INIT, tol=1e-4, max_iter=200, random_state=0)
-    heads = ["Original", "Corrupted", "Ordinary fit", "Robust fit", "Pixels set aside"]
-    fig, axes = plt.subplots(2, 5, figsize=(7.08, 3.7), layout="constrained")
+    settings = dict(n_components=COMPONENTS or RANK, init=INIT, tol=1e-4, max_iter=200, random_state=0)
+    print(f"{settings['n_components']} components, init {INIT}")
+    heads = ["Original", "Corrupted", "Ordinary fit", "Robust fit", "Fit of the\nclean images", "Pixels\nset aside"]
+    fig, axes = plt.subplots(2, 6, figsize=(7.08, 3.3), layout="constrained")
+    error = lambda fit: np.linalg.norm(X[:, FACE] - fit) / np.linalg.norm(X[:, FACE])
+    B = EnAInem(**settings).fit_transform(X)["B"]
+    clean = B[0] @ B[1][FACE]
+    print(f"clean images, image {FACE}: relative error of the ordinary fit {error(clean):.3f}")
     for row, (noise, spoil) in enumerate((("Block", block), ("Salt", salt))):
         Xn = spoil(X, np.random.RandomState(0))
         bad = Xn[:, FACE] != X[:, FACE]
@@ -143,16 +150,15 @@ def figure(X):
         model = EnAInem(robust=True, **settings)
         B = model.fit_transform(Xn)["B"]
         robust, kept = B[0] @ B[1][FACE], model.used_[:, FACE]
-        error = lambda fit: np.linalg.norm(X[:, FACE] - fit) / np.linalg.norm(X[:, FACE])
         print(f"{noise.lower()}, image {FACE}: {int(bad.sum())} of {bad.size} pixels whitened; set aside {int((~kept).sum())}, "
               f"of which whitened {int((~kept & bad).sum())}; relative error to the clean image: "
               f"ordinary {error(plain):.3f}, robust {error(robust):.3f}")
-        for col, image in enumerate((X[:, FACE], Xn[:, FACE], plain, robust, np.where(kept, 255.0, 0.0))):
+        for col, image in enumerate((X[:, FACE], Xn[:, FACE], plain, robust, clean, np.where(kept, 255.0, 0.0))):
             ax = axes[row, col]
             ax.imshow(image.reshape(SHAPE), cmap="gray", vmin=0, vmax=255, interpolation="nearest")
             ax.set_xticks([]); ax.set_yticks([])
             for spine in ax.spines.values():
-                spine.set_visible(col == 4); spine.set_linewidth(0.5); spine.set_color("#6B6B6B")
+                spine.set_visible(col == 5); spine.set_linewidth(0.5); spine.set_color("#6B6B6B")
             if row == 0:
                 ax.set_title(heads[col])
         axes[row, 0].set_ylabel(noise)
