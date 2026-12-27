@@ -144,7 +144,7 @@ def figure(X):
                          "savefig.bbox": "tight", "savefig.pad_inches": 0.06})
     settings = dict(n_components=COMPONENTS or RANK, init=INIT, tol=1e-4, max_iter=200, random_state=0)
     print(f"{settings['n_components']} components, init {INIT}")
-    heads = ["Original", "Corrupted", "Ordinary fit", "Target Polish fit", "Fit of the\nclean images", "Pixels\nset aside"]
+    heads = ["Original", "Contaminated", "Ordinary fit", "Target Polish fit", "Fit of the\nclean images", "Pixels\nset aside"]
     fig, axes = plt.subplots(2, 6, figsize=(7.08, 3.3), layout="constrained")
     error = lambda fit: np.linalg.norm(X[:, FACE] - fit) / np.linalg.norm(X[:, FACE])
     B = EnAInem(**settings).fit_transform(X)["B"]
