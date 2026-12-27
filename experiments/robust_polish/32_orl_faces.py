@@ -32,13 +32,24 @@ The images are not distributed with the package. They are the AT&T
 Run:  python 32_orl_faces.py /path/to/repo /path/to/ORL [draws] [methods] [init]
       methods: any of h (fast-HALS), r (robust), w (weighted CIM); default hrw
       init: nndsvda (default), nndsvd or random
+
+      python 32_orl_faces.py /path/to/repo /path/to/ORL figure [file] [image] [init]
+      draws one image (default the first) for both corruptions, noise draw 0:
+      original, corrupted, ordinary fit, robust fit, pixels set aside; saved
+      to `file` (default orl_example.png). Needs matplotlib.
 """
 import os, sys, time, warnings
 warnings.filterwarnings("ignore")
 REPO, ORL = sys.argv[1], sys.argv[2]
-DRAWS = int(sys.argv[3]) if len(sys.argv) > 3 else 10
-METHODS = sys.argv[4] if len(sys.argv) > 4 else "hrw"
-INIT = sys.argv[5] if len(sys.argv) > 5 else "nndsvda"
+FIGURE = len(sys.argv) > 3 and sys.argv[3] == "figure"
+if FIGURE:
+    OUT = sys.argv[4] if len(sys.argv) > 4 else "orl_example.png"
+    FACE = int(sys.argv[5]) if len(sys.argv) > 5 else 0
+    INIT = sys.argv[6] if len(sys.argv) > 6 else "nndsvda"
+else:
+    DRAWS = int(sys.argv[3]) if len(sys.argv) > 3 else 10
+    METHODS = sys.argv[4] if len(sys.argv) > 4 else "hrw"
+    INIT = sys.argv[5] if len(sys.argv) > 5 else "nndsvda"
 sys.path.insert(0, REPO)
 import numpy as np
 from collections import Counter
@@ -114,7 +125,45 @@ def weighted_cim(X, rank, seed, max_iter=2000, tol=1e-6, every=10):
     return D, R
 
 
+def figure(X):
+    """One image, both corruptions: what went in, what each fit returns."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    plt.rcParams.update({"font.size": 9, "axes.titlesize": 9, "axes.labelsize": 9, "savefig.dpi": 400,
+                         "savefig.bbox": "tight", "savefig.pad_inches": 0.06})
+    settings = dict(n_components=RANK, init=INIT, tol=1e-4, max_iter=200, random_state=0)
+    heads = ["Original", "Corrupted", "Ordinary fit", "Robust fit", "Pixels set aside"]
+    fig, axes = plt.subplots(2, 5, figsize=(7.08, 3.7), layout="constrained")
+    for row, (noise, spoil) in enumerate((("Block", block), ("Salt", salt))):
+        Xn = spoil(X, np.random.RandomState(0))
+        bad = Xn[:, FACE] != X[:, FACE]
+        B = EnAInem(**settings).fit_transform(Xn)["B"]
+        plain = B[0] @ B[1][FACE]
+        model = EnAInem(robust=True, **settings)
+        B = model.fit_transform(Xn)["B"]
+        robust, kept = B[0] @ B[1][FACE], model.used_[:, FACE]
+        error = lambda fit: np.linalg.norm(X[:, FACE] - fit) / np.linalg.norm(X[:, FACE])
+        print(f"{noise.lower()}, image {FACE}: {int(bad.sum())} of {bad.size} pixels whitened; set aside {int((~kept).sum())}, "
+              f"of which whitened {int((~kept & bad).sum())}; relative error to the clean image: "
+              f"ordinary {error(plain):.3f}, robust {error(robust):.3f}")
+        for col, image in enumerate((X[:, FACE], Xn[:, FACE], plain, robust, np.where(kept, 255.0, 0.0))):
+            ax = axes[row, col]
+            ax.imshow(image.reshape(SHAPE), cmap="gray", vmin=0, vmax=255, interpolation="nearest")
+            ax.set_xticks([]); ax.set_yticks([])
+            for spine in ax.spines.values():
+                spine.set_visible(col == 4); spine.set_linewidth(0.5); spine.set_color("#6B6B6B")
+            if row == 0:
+                ax.set_title(heads[col])
+        axes[row, 0].set_ylabel(noise)
+    fig.savefig(OUT)
+    print("saved", OUT)
+
+
 X, labels = load(ORL)
+if FIGURE:
+    figure(X)
+    sys.exit()
 print(f"ORL: {X.shape[1]} images of {len(set(labels))} subjects, {X.shape[0]} pixels each; "
       f"values {X.min():.0f} to {X.max():.0f}; {DRAWS} noise draws; init {INIT}")
 B = EnAInem(n_components=RANK, tol=1e-4, max_iter=200, init=INIT, random_state=0).fit_transform(X)["B"]
