@@ -100,7 +100,7 @@ Let $\tau^\star$ be the value at which the climb stops. If the concentration the
 \item Hide a tenth of the observed entries, drawn at random.
 \item Run the whole estimator --- detector, mask, refit --- on the rest.
 \item Flag the hidden entries by the detector's own rule, since they hold outliers like the others, and measure the relative error of the fit on those not flagged.
-\item If that error is at most a cut $c$, extend the fit to all the entries from a warm start and return it.
+\item If that error is at most a cut $c$, give the hidden entries that were not flagged back to the fit, continue the second stage from the factors just obtained instead of from a new initialization, and return the result.
 \item Otherwise repeat steps 1 to 3 once, on a second random draw of hidden entries. Step 4 applies if the error is then at most $c$; if it is again above, the fit is refused.
 \end{enumerate}
 The order matters: the entries must be hidden before the detector runs.
