@@ -44,9 +44,9 @@ non-negative factorization that preserves fast-HALS}
 \maketitle
 
 \begin{abstract}
-Robust non-negative matrix and tensor factorization is usually obtained by replacing the squared loss with a weighted one. This comes at a cost: the fast hierarchical alternating least squares (fast-HALS) algorithm owes its speed to a Gram identity that no general entrywise weight preserves, so weighted formulations fall back on multiplicative updates. The \textit{Target Polish} instead polishes the target, pulling each entry toward a central value in proportion to how poorly the current model explains it, which leaves fast-HALS unchanged.
+Robust non-negative matrix and tensor factorization is usually obtained by replacing the squared loss with a weighted one. This comes at a cost: the fast hierarchical alternating least squares (fast-HALS) algorithm owes its speed to a Gram identity that no general entrywise weight preserves, so weighted formulations fall back on multiplicative updates. The \textit{Target Polish} avoids this in two stages.
 
-We develop it into a two-stage estimator in which the polished-target loop is only a \textit{detector}. Its weights are thresholded into a binary mask, and the factorization is refitted on the retained entries. This second stage is nearly free: a binary mask splits as $\M = \mathbf{1} - \mathbf{Z}$, which leaves the structure of the unweighted problem intact and adds a correction proportional to the number of masked entries.
+The first stage polishes the target, pulling each entry toward a central value in proportion to how poorly the current model explains it, which leaves fast-HALS unchanged. It serves only as a \textit{detector}: its weights are thresholded into a binary mask, and the second stage refits the factorization on the retained entries. This second stage is nearly free: a binary mask splits as $\M = \mathbf{1} - \mathbf{Z}$, which leaves the structure of the unweighted problem intact and adds a correction proportional to the number of masked entries.
 
 We show that the threshold is the share of contaminated entries that the detector tolerates, which tells the user how to set it. On generated matrices that vary in density, corruption geometry, and rank misspecification, the first stage detects all injected outliers, and the second stage reconstructs the uncorrupted entries with far less error than the first stage alone. Without outliers, the Target Polish fit loses accuracy at a rank well above what the data need. On face images with 15\% of their pixels whitened, the reconstruction is close to that obtained from the uncorrupted images, in a fraction of the time of a weighted fit.
 \end{abstract}
@@ -65,7 +65,7 @@ with $r \ll \min(n,m)$. The non-negativity of the factors makes them additive an
 
 Squared loss is also why the decomposition is fragile. One significantly incorrect entry is fitted at a quadratic cost, causing the factors to conform to it. The established solution is to weight the residuals, by correntropy \citep{Du2012RobustNM}, Huber \citep{Hampel1986robust,Green1984IterativelyRL} or $\ell_{2,1}$ weights, while re-estimating the weights as the fit proceeds. This method works, but it is slow for a structural reason. An entrywise weight breaks the associativity that the Gram identity relies on, so implementations revert to multiplicative updates. On the face images of Section~\ref{sec:orl}, a weighted fit takes 11 to 12 times as long as the estimator proposed here, with the same weight function.
 
-The Target Polish, however, circumvents this by assigning weights to the target. Each entry becomes a convex combination of itself and a global central value, mixed by its current robust weight. Thus, entries that the model explains poorly stop pulling the factors, while the loss remains an ordinary squared loss. We demonstrate this on corrupted generated data and on face images. Three questions come with it: whether the factors returned by the procedure should be used at all, what the procedure costs and where it fails, and how its threshold should be set. This paper addresses them one by one.
+The Target Polish circumvents this in two stages. The first stage assigns the weights to the target: each entry becomes a convex combination of itself and a global central value, mixed by its current robust weight. Thus, entries that the model explains poorly stop pulling the factors, while the loss remains an ordinary squared loss. The factors of this stage are not used. Its weights are thresholded into a binary mask, and the second stage fits the factorization again on the retained entries, which a binary mask allows at nearly the cost of an unweighted fit. We demonstrate the method on corrupted generated data and on face images, and address three questions: how its threshold should be set, what it costs, and where it fails.
 
 We do not claim that Target Polish dominates weighted robust NMF in terms of accuracy, but assert that it achieves comparable accuracy within a framework that remains fast and has characterizable failure modes. It has a second advantage that weighting the residuals does not have: it carries over to arrays of any number of modes. Since the polished criterion is an ordinary squared loss, the fast-HALS update applies to a tensor exactly as it does to a matrix. The savings it provides increase with the number of modes (Section~\ref{sec:fasthals}), whereas the weights on the residuals remain equally slow in every mode. We evaluate the estimator on three-way arrays, where we recommend one addition, a check on held-out entries (Section~\ref{sec:check}), and on face images (Section~\ref{sec:orl}).
 
@@ -121,10 +121,13 @@ The denominator of \eqref{eq:fasthals} then becomes $\sum_i G_{ij} w_{ik}^2$, wh
 
 The CIM weight \eqref{eq:cim} is \emph{redescending} --- a gross outlier receives a weight that underflows toward zero, of order $10^{-31}$ in our runs. A redescending weight separates the two populations by tens of orders of magnitude and is therefore \emph{thresholdable}. Everything in Section~\ref{sec:twostage} depends on this, and we use \eqref{eq:cim} throughout.
 
-\section{The Target Polish}
-\label{sec:polish}
+\section{Methods: the Target Polish}
+\label{sec:twostage}
 
-\subsection{The polished target}
+The Target Polish has two stages. The first fits the factorization to a \emph{polished target}, in which each entry is pulled toward a central value according to its current weight; it leaves fast-HALS unchanged, and it serves as a detector of outliers. Its weights are then thresholded into a binary mask. The second stage fits the factorization again on the retained entries, and returns the factors.
+
+\subsection{First stage: the polished target}
+\label{sec:polish}
 
 Let $\mu$ be a global central value of $\X$ and $G_{ij} \in (0,1]$ the current weight \eqref{eq:cim}. The polished target is
 \begin{equation}\label{eq:target}
@@ -144,26 +147,19 @@ and likewise for $\mathbf{w}_k$ and for each factor of a tensor. The weights are
 
 Where the model fits poorly, $G_{ij} \approx 0$ and the entry is replaced by $\mu$, which the factors easily approximate, so it stops exerting leverage. Where the model fits well, $G_{ij} \approx 1$ and the entry is itself.
 
-\subsection{Scale and refresh}
-\label{sec:scale}
-
-The bandwidth $\sigma$ in \eqref{eq:cim}  determines what constitutes a large residual. Calculating it for all entries is appropriate for dense data but not for sparse data, where structural zeros dominate the residual distribution and reduce the value of $\sigma$, making ordinary non-zero entries appear extreme. Therefore, we estimate $\sigma$ over the observed non-zero entries throughout. For dense data, the two scales are identical.
-
-
-\section{A two-stage estimator}
-\label{sec:twostage}
+\paragraph{Scale.}\label{sec:scale} The bandwidth $\sigma$ in \eqref{eq:cim}  determines what constitutes a large residual. Calculating it for all entries is appropriate for dense data but not for sparse data, where structural zeros dominate the residual distribution and reduce the value of $\sigma$, making ordinary non-zero entries appear extreme. Therefore, we estimate $\sigma$ over the observed non-zero entries throughout. For dense data, the two scales are identical.
 
 \subsection{From weights to a mask}
 
-The procedure of Section~\ref{sec:polish} returns two things: factors and, for every entry, a weight. It would be a mistake to use the factors, because they were fitted against a target that was itself being revised, and in which down-weighted entries were replaced by $\mu$ --- a fictitious value, chosen for computational convenience --- which the factors were nonetheless asked to explain. What the procedure produces reliably is the weights: an ordering of the entries that separates the well explained from the poorly explained by many orders of magnitude.
+The first stage returns two things: factors and, for every entry, a weight. It would be a mistake to use the factors, because they were fitted against a target that was itself being revised, and in which down-weighted entries were replaced by $\mu$ --- a fictitious value, chosen for computational convenience --- which the factors were nonetheless asked to explain. What the first stage produces reliably is the weights: an ordering of the entries that separates the well explained from the poorly explained by many orders of magnitude.
 
-We therefore keep the weights and discard the factors, and the procedure becomes the first of two stages, a detector. With $\tau$ a cut-off and $\Omega$ the observed support, the weights are thresholded into a mask,
+We therefore keep the weights and discard the factors: the first stage is a detector. With $\tau$ a cut-off and $\Omega$ the observed support, the weights are thresholded into a mask,
 \begin{equation}\label{eq:mask}
   M_{ij} \;=\; \mathbf{1}\{ G_{ij} \geq \tau \} \cdot \mathbf{1}\{(i,j) \in \Omega\},
 \end{equation}
 and in the second stage the factorization is fitted again on the retained entries alone, the masked entries being treated as missing. The threshold starts at $\tau_0 = 10^{-1}$ for a matrix and $10^{-2}$ for an array of three modes or more, and is raised by the rule of Section~\ref{sec:adaptive}.
 
-\subsection{Why a binary mask is cheap, and a real-valued weight is not}
+\subsection{Second stage: a fit through a binary mask}
 \label{sec:mask-is-free}
 
 The refit minimizes $\big\| \M \had \big( \X - [\![\B_1,\dots,\B_N]\!] \big) \big\|_F^2$, a weighted problem of the form \eqref{eq:weighted}, which appears to inherit the obstruction of Section~\ref{sec:fasthals}. However, it does not, because the matrix $\M$ is binary.
@@ -181,18 +177,14 @@ Let $\M$ be a $0/1$ mask, $\mathbf{Z} = \mathbf{1} - \M$ the indicator of the ma
 where $\Hm$ abbreviates $\kr_{i \neq d} \B_i$. The leading terms are exactly the quantities computed by the unweighted solver; in particular the denominator retains the row-independent term $(\Hm^\top\Hm)_{kk}$. The corrections are sums over the masked entries only, and vanish when nothing is masked.
 \end{proposition}
 
-The proposition is simple: a sum of the retained entries is equal to a sum of all entries minus a sum of the masked ones. Its consequence is the engineering content of the method: the Gram matrix $\Hm^\top\Hm$ of the unweighted solver is kept, shared by all rows, and each row only adds a correction over its own masked entries. With $z$ the number of masked entries and $N$ the size of the data, the refit costs $O(z\,r)$ on top of the unweighted fit rather than $O(N r)$. Two details ensure this: the denominator correction \eqref{eq:den} does not involve $\B$ and is accumulated before the component loop, and $\B\Hm^\top$ at the masked entries of the numerator is carried and updated by a rank-one correction, rather than being recomputed, $O(z)$ rather than $O(z\,r)$.
+The proposition is simple: a sum of the retained entries is equal to a sum of all entries minus a sum of the masked ones. Its consequence is the engineering content of the method: the Gram matrix $\Hm^\top\Hm$ of the unweighted solver is kept, shared by all rows, and each row only adds a correction over its own masked entries. With $z$ the number of masked entries and $N$ the size of the data, the refit costs $O(z\,r)$ on top of the unweighted fit rather than $O(N r)$. A general real-valued weight does not allow for such a split. Every entry contributes its own curvature to \eqref{eq:den}, nothing row-independent survives, and the normal equations must be assembled per row. Thresholding is thus not a lossy simplification of the soft weights but what keeps the second stage inside the least-squares machinery.
 
-A general real-valued weight does not allow for such a split. Every entry contributes its own curvature to \eqref{eq:den}, and nothing row-independent survives. Therefore, the normal equations must be assembled per row. Thresholding is thus not a lossy simplification of the soft weights but what keeps the second stage inside the least-squares machinery.
-
-Beyond roughly 15\% masking, the decomposition stops being effective. For an array of three modes or more, the implementation explicitly carries the masked residual, yielding the same results. For a matrix, it minimizes the same loss differently, in the manner of the expectation-maximization treatment of missing entries in NMF \citep{Zhang2006}. Masked entries are set to the current fit. Then, a few ordinary fast-HALS sweeps are run on the completed matrix. These two steps alternate. Since a filled entry has a residual value of zero, each step reduces the loss over the retained entries at the cost of an unweighted sweep, regardless of the number of masked entries. The filled-in values are the model's own and are discarded at the end. Nothing is imputed from outside the fit. On the images of Section~\ref{sec:orl}, where 17\% of the entries are masked, a sweep costs some 25 times less than one that carries the residual (Section S13 of the supplement). However, for arrays of three modes or more, this form may require many more sweeps and is not used.
-
-Since the leading terms are the unweighted ones, every device accelerating the unweighted solver --- the Gram identity \eqref{eq:gram} among them --- applies to them, and the implementation uses it in the masked solver as in the unweighted one. For a matrix the Gram matrix is already what makes fast-HALS faster than HALS (Section~\ref{sec:fasthals}), and the identity \eqref{eq:gram} adds nothing, the Khatri--Rao product being simply the other factor. From three modes up, the identity lowers the cost of the Gram term by a factor of 20 to 174 (Section S8 of the supplement).
+When many entries are masked, beyond roughly 15\%, the correction itself becomes costly, and the implementation uses another form of the same fit. For a matrix, it fills the masked entries with the current fit between ordinary fast-HALS sweeps, in the manner of the expectation-maximization treatment of missing entries in NMF \citep{Zhang2006}. Section S1 of the supplement describes these forms and measures what the Gram identity \eqref{eq:gram} saves in the masked solver.
 
 \subsection{The threshold}
 \label{sec:adaptive}
 
-\paragraph{What a threshold tolerates.} The weight \eqref{eq:cim} compares a residual with the scale $\sigma^2$, the mean squared residual (Section~\ref{sec:scale}). Suppose that a share $f$ of the entries are outliers with residual $E$ and that the rest are well fitted. The outliers then constitute the scale themselves, $\sigma^2 \approx f E^2$, and their weight is
+\paragraph{What a threshold tolerates.} The weight \eqref{eq:cim} compares a residual with the scale $\sigma^2$, the mean squared residual (Section~\ref{sec:polish}). Suppose that a share $f$ of the entries are outliers with residual $E$ and that the rest are well fitted. The outliers then constitute the scale themselves, $\sigma^2 \approx f E^2$, and their weight is
 \begin{equation}\label{eq:bound}
   G \;=\; \exp\!\big( -E^2 / \sigma^2 \big) \;\approx\; e^{-1/f},
 \end{equation}
@@ -200,72 +192,23 @@ regardless of their size. They fall below the threshold only if
 \begin{equation}\label{eq:tolerance}
   f \;<\; \frac{1}{\ln (1/\tau)} .
 \end{equation}
-When the outliers are of unequal size, the share that is tolerated is smaller, and the smallest ones escape first. The threshold is therefore the share of contamination that the detector tolerates. There is a cost in the other direction: with data without outliers, a higher threshold discards more valid entries, as discussed in Section S6 of the supplement.
+When the outliers are of unequal size, the share that is tolerated is smaller, and the smallest ones escape first. The threshold is therefore the share of contamination that the detector tolerates. There is a cost in the other direction: with data without outliers, a higher threshold discards more valid entries, as discussed in Section S9 of the supplement.
 
 We start at $\tau_0 = 10^{-1}$ for a matrix and at $10^{-2}$ for an array of three modes or more. By \eqref{eq:tolerance}, these values tolerate 43\% and 22\% of outliers of equal size. Both are choices made on the experiments, and the grounds for each are given with the results. A user who expects outliers to be rare, particularly on sparse data fitted at a generous rank, should lower the starting value; one who expects a large share of moderate outliers in an array of three modes or more should raise it.
 
-\paragraph{Why it should not be fixed.} A fixed threshold can fail without any indication. When a line of sparse data is completely filled with corruption, the filled line becomes the most compact structure present. The detector allocates a component to it, and its residuals never become extreme. The line is flagged partially or not at all (Section S10 of the supplement).
+\paragraph{Raising the threshold.} A fixed threshold can fail without any indication. When a line of sparse data, a row or a column for a matrix, is completely filled with corruption, the filled line becomes the most compact structure present. The detector allocates a component to it, its residuals never become extreme, and the line is flagged partially or not at all. The threshold is therefore raised from its starting value as long as the mask concentrates on whole lines beyond what chance explains, and such lines are then masked whole. This requires no additional fit (Section S2 of the supplement).
 
-The solution is to read the threshold from the \textit{shape} of the mask instead of setting it in advance. Once corruption is aligned with a line and detected, the mask concentrates on that line. However, trimming too much scatters the mask.
+\subsection{Implementation choices and a check on held-out entries}
+\label{sec:choices}\label{sec:check}
 
-\paragraph{Measuring concentration.} A \emph{fiber} is a line of the array along one mode: a row or a column, for a matrix. For a fiber $f$ and a threshold $\tau$, let $m_f(\tau)$ be the share of its observed entries that the threshold masks:
-\[
-  m_f(\tau) \;=\;
-  \frac{\text{number of observed entries of } f \text{ masked at } \tau}
-       {\text{number of observed entries of } f}.
-\]
-A fiber is \emph{concentrated} when $m_f(\tau) \geq \kappa$. Fibers with fewer than $\ell$ observed entries are left out. Writing $\mathcal{F}_d$ for the remaining fibers along mode $d$, the concentration of the mask is the number of concentrated fibers over all modes,
-\[
-  c(\tau) \;=\; \sum_{d} \,\#\bigl\{\, f \in \mathcal{F}_d :
-  m_f(\tau) \geq \kappa \,\bigr\}.
-\]
-Some fibers are concentrated by chance alone, and the reference for that is a mask of the same size scattered at random. Let $p(\tau)$ be the share of all observed entries that the threshold masks. If each observed entry were masked independently with that probability, a fiber with $n_f$ observed entries would hold a $\mathrm{Binomial}(n_f,\, p(\tau))$ number of masked entries, and would be concentrated when that number reaches $\lceil \kappa\, n_f \rceil$. The concentration expected by chance is the sum of those probabilities over the fibers,
-\[
-  e(\tau) \;=\; \sum_{d} \sum_{f \in \mathcal{F}_d}
-  \Pr\bigl\{ \mathrm{Binomial}\bigl(n_f,\, p(\tau)\bigr)
-  \,\geq\, \lceil \kappa\, n_f \rceil \bigr\}.
-\]
+The first stage always starts at random, because an NNDSVD initialization \citep{Boutsidis2008} of the corrupted data is computed from singular vectors that the outliers dominate. A fit is therefore reproducible only with a fixed seed. The second stage starts from an initialization of the masked data, which the user chooses: NNDSVD by default, which is suitable for sparse data; NNDSVD with its zeros filled by the mean of the data, which is suitable for dense data such as images; or a random start. A second-stage fit that runs away from the scale of the data is never returned: another start is tried, and if every start runs away the fit is refused. Sections S4 to S6 and S9 of the supplement describe these choices and the measurements behind them.
 
-\paragraph{The rule.} The threshold is tried at increasing values along the ladder $\{1, 2, 3, 5, 10, 20, 30, 50\} \times \tau_0$, cut at $0.5$, starting from the lowest. Let $\tau$ be the current value and $\tau'$ the next one on the ladder. Under random scattering the number of concentrated fibers is a sum of many rare events, which we approximate by a Poisson variable whose mean is the concentration expected by chance, $e(\tau')$. The value $\tau'$ replaces $\tau$ when both of the following hold:
-\begin{enumerate}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
-\item The concentration strictly increases: $c(\tau') > c(\tau)$. A higher threshold also masks clean entries, and is worth that only while it completes corrupted lines. Once they are all concentrated, it reaches only clean values, which scatter and complete no line, and the climb stops.
-\item The concentration at $\tau'$ is beyond chance:
-      \[
-        \Pr\bigl\{ \mathrm{Poisson}\bigl(e(\tau')\bigr) \geq c(\tau') \bigr\}
-        \;<\; \alpha .
-      \]
-Without this condition a fiber concentrated by accident, a short one especially, would count as an increase, and the threshold would climb on data with no line-wise corruption.
-\end{enumerate}
-It also replaces $\tau$ when the mask at $\tau$ is empty. The climb stops at the first $\tau'$ that is not adopted, or that would mask more than half of the observed entries.
-
-Let $\tau^\star$ be the value at which the climb stops. If the concentration there is itself beyond chance, that is if $c(\tau^\star) > 0$ and $\Pr\{\mathrm{Poisson}(e(\tau^\star)) \geq c(\tau^\star)\} < \alpha$, every concentrated fiber is masked whole. The few entries that a threshold leaves in a corrupted line are outliers themselves and, if kept, they alone would determine that line's loadings.
-
-\paragraph{Constants and cost.} The constants are $\kappa = 0.90$, $\ell = 10$ and $\alpha = 0.01$. Section S9 of the supplement sweeps $\kappa$, and Section S10 reports, for each part of the rule, the failure measured without it. The rule needs no additional fit: the detector runs once and gives every entry a weight, and trying the next value on the ladder only compares those same weights with a different number.
-
-\subsection{Implementation choices}
-\label{sec:choices}
-
-Four choices are determined by measurement, reported in Sections S1--S3 and S6 of the supplement. Stage 1 starts at \emph{random}, whatever start the user asks for, because an NNDSVD initialization \citep{Boutsidis2008} of the \emph{corrupted} data is computed from singular vectors the outliers dominate --- so a Target Polish fit is reproducible only with a fixed seed. The refit begins with an initialization of the masked data rather than from the polished-target factors, which carry the contamination it exists to remove. The initialization is the user's choice: It can be NNDSVD by default, which is suitable for sparse data. Another option is NNDSVD with zeros filled by the mean of the data, which is suitable for dense data, such as images. A third option is a random start (see Section S1 of the supplement). Finally, masking can empty a line, whose loadings then stay as they were initialized, since no retained entry constrains them. They are set to zero. Lastly, if a refit's reconstruction peaks above ten times the largest observed value, it has run away rather than converged. Such a fit is never returned. A different start is tried. If every start runs away, the estimator raises an error instead of returning factors.
-
-\subsection{Checking a fit on held-out entries}
-\label{sec:check}
-
-The estimator ends with the refit. For a matrix, once the refits that diverge are set aside (Section~\ref{sec:choices}), those that remain have been accurate in our experiments from the default start (Sections~\ref{sec:stage2} and~\ref{sec:rankdesign}). For an array of three modes or more this no longer holds. On sparse arrays some refits are poor. We can say so because in generated data the uncorrupted array is known; in practice it is not, and nothing computed from the fit itself marks such a refit (Section~\ref{sec:tensor}). The difference between matrices and arrays is an observation, for which we have no theoretical account. A fit can therefore be made with some entries held out, and judged on them:
-\begin{enumerate}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
-\item Hide a tenth of the observed entries, drawn at random.
-\item Run the whole estimator --- detector, mask, refit --- on the rest.
-\item Flag the hidden entries by the detector's own rule, since they hold outliers like the others, and measure the relative error of the fit on those not flagged.
-\item If that error is at most a cut $c$, extend the fit to all the entries from a warm start and return it.
-\item Otherwise repeat steps 1 to 3 once, on a second random draw of hidden entries. Step 4 applies if the error is then at most $c$; if it is again above, the fit is refused.
-\end{enumerate}
-The order matters: the entries must be hidden before the detector runs.
-
-The user requests the check and sets the cut; otherwise, nothing is hidden. The cut depends on the data since it must be above the error that a good fit reaches for entries it has not seen. We use $c = 0.05$ on the generated arrays of Section~\ref{sec:tensor}, whose noise is 2 to 5\%. We recommend checking sparse arrays of three modes or more. While it applies to a matrix, it is of little use there. The error on the hidden entries of a matrix does a poor job of separating sound fits from poor ones. Additionally, holding entries out forgoes the fast first stage (Section S12 of the supplement).
+On sparse arrays of three modes or more, some second-stage fits are poor, and nothing computed from the fit itself marks them (Section~\ref{sec:tensor}). A fit can therefore be checked on held-out entries. A tenth of the observed entries are hidden before the first stage, and the fit is refused if its relative error on them exceeds a cut $c$ set by the user, on two random draws in succession. We recommend this check for sparse arrays of three modes or more; on a matrix it is of little use (Sections S3 and S14 of the supplement).
 
 \section{Experimental design}
 \label{sec:design}
 
-\paragraph{Scope.} The method of Sections~\ref{sec:polish} and~\ref{sec:twostage}, and Proposition~\ref{prop:mask} with it, is formulated for an $N$-way tensor and the derivation is mode-generic. The design below, and Sections~\ref{sec:stage2} and~\ref{sec:rankdesign}, are for matrices. Three-way data is treated separately in Section~\ref{sec:tensor}, because there the check of Section~\ref{sec:check} is used.
+\paragraph{Scope.} The method of Section~\ref{sec:twostage}, and Proposition~\ref{prop:mask} with it, is formulated for an $N$-way tensor and the derivation is mode-generic. The design below, and Sections~\ref{sec:stage2} and~\ref{sec:rankdesign}, are for matrices. Three-way data is treated separately in Section~\ref{sec:tensor}, because there the check of Section~\ref{sec:check} is used.
 
 \subsection{Generators and corruption}
 
@@ -333,14 +276,14 @@ Sparse & Column    & 0.0050 & 0.0032 & 0.6261 & 0.0568 \\
 \end{tabular}
 \end{table}
 
-Every injected outlier is detected in each replicate of each condition, regardless of the fitted rank (see Table~\ref{tab:rank}). When the fitted rank is at least the true rank, the error is small. When it is below the true rank, the error is large. However, this is an approximation error of a model that is too small for the data, not a failure of detection. The injected outliers are flagged, but the structure that the model cannot represent is not. Detection remains complete at other contamination rates and outlier magnitudes (see Section S10 of the supplement).
+Every injected outlier is detected in each replicate of each condition, regardless of the fitted rank (see Table~\ref{tab:rank}). When the fitted rank is at least the true rank, the error is small. When it is below the true rank, the error is large. However, this is an approximation error of a model that is too small for the data, not a failure of detection. The injected outliers are flagged, but the structure that the model cannot represent is not. Detection remains complete at other contamination rates and outlier magnitudes (see Section S12 of the supplement).
 
-The threshold rule in Section~\ref{sec:adaptive} is necessary when entire columns of sparse data are filled in. A fixed threshold can then miss part or all of the corruption, and does so more often as more columns are filled, as predicted by the bound \eqref{eq:tolerance}. However, the rule detects every injected entry in every replicate (see Section S10 of the supplement).
+The threshold rule in Section~\ref{sec:adaptive} is necessary when entire columns of sparse data are filled in. A fixed threshold can then miss part or all of the corruption, and does so more often as more columns are filled, as predicted by the bound \eqref{eq:tolerance}. However, the rule detects every injected entry in every replicate (see Section S12 of the supplement).
 
 \subsection{Three-way data: a fit checked on held-out entries}
 \label{sec:tensor}
 
-Three designs of three-way arrays are fitted, dense or sparse, without corruption or with scattered entries, filled fibers or a filled slice, each at two ranks (Table~\ref{tab:tensor}). The check of Section~\ref{sec:check} is requested with the cut $c = 0.05$, which was set on the first design and then applied unchanged to further replicates of it and to the two other designs. The threshold starts at $10^{-2}$, the starting value for arrays of three modes or more (Section~\ref{sec:adaptive}). The value $10^{-1}$ used for matrices was not retained for these arrays because, when an array has no outliers, the threshold rule then raises the threshold much more often, which discards more valid entries (Section S10 of the supplement).
+Three designs of three-way arrays are fitted, dense or sparse, without corruption or with scattered entries, filled fibers or a filled slice, each at two ranks (Table~\ref{tab:tensor}). The check of Section~\ref{sec:check} is requested with the cut $c = 0.05$, which was set on the first design and then applied unchanged to further replicates of it and to the two other designs. The threshold starts at $10^{-2}$, the starting value for arrays of three modes or more (Section~\ref{sec:adaptive}). The value $10^{-1}$ used for matrices was not retained for these arrays because, when an array has no outliers, the threshold rule then raises the threshold much more often, which discards more valid entries (Section S12 of the supplement).
 
 \begin{table}[htbp]
 \centering
@@ -362,7 +305,7 @@ Design & Data & Fits & Run-away & Check & Good & Poor \\
 \end{tabular}
 \end{table}
 
-Every dense fit is both accepted and accurate. For sparse arrays, nearly every accepted fit is accurate. The two exceptions are arrays that are corrupted along fibers, in which the detector missed a few outliers. Without the check, poor fits of sparse arrays are returned, and nothing computed from the fit itself marks them as such. The check is not foolproof, and it comes at a cost: fits of sparse arrays are often refused, accurate ones among them. This cut is suitable for these arrays, but not for all data: on a noisier design, it refuses every fit, whether accurate or not. The measurements behind these statements are in Section S12 of the supplement.
+Every dense fit is both accepted and accurate. For sparse arrays, nearly every accepted fit is accurate. The two exceptions are arrays that are corrupted along fibers, in which the detector missed a few outliers. Without the check, poor fits of sparse arrays are returned, and nothing computed from the fit itself marks them as such. The check is not foolproof, and it comes at a cost: fits of sparse arrays are often refused, accurate ones among them. This cut is suitable for these arrays, but not for all data: on a noisier design, it refuses every fit, whether accurate or not. The measurements behind these statements are in Section S14 of the supplement.
 
 \subsection{Three-way data without outliers}
 \label{sec:cleantensor}
@@ -390,7 +333,7 @@ Design & Data & Arrays & Refused & Closer & Same & Further & poor \\
 \end{tabular}
 \end{table}
 
-For dense arrays, the Target Polish fit is never refused, and both fits accurately recover the generating components (see Table~\ref{tab:cleantensor}). On sparse arrays, the Target Polish fit is refused about 25\% of the time. When accepted, the Target Polish fit is never farther from the generating components than the ordinary fit. It is closer on arrays where the ordinary fit is poor; we have not established why. The cost observed on matrices fitted at a generous rank does not appear here, because a three-way array has many more entries per parameter. Details are given in the supplement, in Section S12 for these arrays and in Section S6 for the cost on matrices.
+For dense arrays, the Target Polish fit is never refused, and both fits accurately recover the generating components (see Table~\ref{tab:cleantensor}). On sparse arrays, the Target Polish fit is refused about 25\% of the time. When accepted, the Target Polish fit is never farther from the generating components than the ordinary fit. It is closer on arrays where the ordinary fit is poor; we have not established why. The cost observed on matrices fitted at a generous rank does not appear here, because a three-way array has many more entries per parameter. Details are given in the supplement, in Section S14 for these arrays and in Section S9 for the cost on matrices.
 
 \section{Application: corrupted face images}
 \label{sec:orl}
@@ -424,26 +367,26 @@ Target Polish & 0.135 & 2.2 & 0.131 & 2.2 \\
 
 For both kinds of corruption, the error of the Target Polish fit is close to that of an ordinary fit of the uncorrupted images, which is the best that a model with this number of components can do (Table~\ref{tab:orl}). Figure~\ref{fig:orl} shows this for one face. The ordinary fit of the corrupted images is far from it. The detector sets aside all or nearly all of the whitened pixels and few of the others, and the threshold rule does not raise the threshold. The weighted fit is as accurate as the Target Polish fit when the whitened pixels are scattered, but not when they form a block, and it takes more than ten times as long.
 
-These images are the reason why the threshold starts at $10^{-1}$ for a matrix. The whitened pixels are fewer than a threshold of $10^{-2}$ tolerates by \eqref{eq:tolerance}, but that bound holds for outliers of equal size. Here the residuals are unequal, and from $10^{-2}$ the detector sets aside only about half of the whitened pixels. Section S13 of the supplement gives this measurement and the full results, including the clustering of the images by subject and the other starts.
+These images are the reason why the threshold starts at $10^{-1}$ for a matrix. The whitened pixels are fewer than a threshold of $10^{-2}$ tolerates by \eqref{eq:tolerance}, but that bound holds for outliers of equal size. Here the residuals are unequal, and from $10^{-2}$ the detector sets aside only about half of the whitened pixels. Section S15 of the supplement gives this measurement and the full results, including the clustering of the images by subject and the other starts.
 
 \section{Discussion}
 \label{sec:discussion}
 
 We have not claimed that Target Polish generally improves upon weighted robust NMF in terms of accuracy, although it does so for block-corrupted images in Section~\ref{sec:orl}. What Target Polish offers is robustness without leaving the least-squares framework. The two-stage form makes this explicit: Stage 1 is a detector whose output is a set of entries. Stage 2 is an ordinary masked least-squares fit, which, by Proposition~\ref{prop:mask}, costs the unweighted fit plus a correction proportional to the entries removed. Separating the two stages also provides the analyst with an object to inspect, count, and disagree with, which a real-valued weight spread over every entry does not.
 
-\paragraph{Cost in time.} The two stages take longer than one ordinary fit, but far less than a weighted fit. On matrices without outliers, the face images included, the Target Polish fit took 3 to 15 times as long as an ordinary fit, and a weighted fit by multiplicative updates 38 to 177 times as long. On three-way arrays without outliers, the Target Polish fit took 4 to 13 times as long as an ordinary fit, and the weighted fit 76 to 550 times as long (Section S6 of the supplement). The wider gap on three-way arrays is in line with the saving of the Gram identity, which grows with the number of modes (Section~\ref{sec:fasthals}).
+\paragraph{Cost in time.} The two stages take longer than one ordinary fit, but far less than a weighted fit. On matrices without outliers, the face images included, the Target Polish fit took 3 to 15 times as long as an ordinary fit, and a weighted fit by multiplicative updates 38 to 177 times as long. On three-way arrays without outliers, the Target Polish fit took 4 to 13 times as long as an ordinary fit, and the weighted fit 76 to 550 times as long (Section S9 of the supplement). The wider gap on three-way arrays is in line with the saving of the Gram identity, which grows with the number of modes (Section~\ref{sec:fasthals}).
 
 \paragraph{Other weight functions.} The two-stage form depends on the weight being redescending. The Huber weight $G_{ij} = \min\{1, c/|E_{ij}|\}$ \citep{Hampel1986robust} is monotone. For a gross outlier it is merely small, of order $1.1 \times 10^{-2}$ in configurations where the CIM weight is of order $10^{-31}$, and the weights of the retained entries are not much larger. Such a weight leaves no gap in which to place a threshold. While a monotone weight can polish the target, it yields a detector that cannot be transformed into a mask.
 
-\paragraph{Limitations.} (i) The threshold rule has three constants and a ladder. They were chosen with the matrix design of Section~\ref{sec:design} in view, including the contamination rates and magnitudes of Section S10 of the supplement. The results on that design therefore show that the rule can be tuned to work across these conditions, not that it would work on new ones. On the two three-way designs of Table~\ref{tab:tensor} that were chosen afterwards, the rule detected at least 91\% of the injected entries in every fit, including where a fixed threshold misses the corruption entirely, but it also raised the threshold on 4 of the 80 arrays without outliers (Section S10). Beyond generated data, it has been tested on one set of images, where it does not raise the threshold. (ii) On matrices without outliers fitted at rank 15, the reconstruction error of the Target Polish fit is 11 times (dense) and 32 times (sparse) that of an ordinary fit, because the entries it removes contain information identifying the additional components. Masking the same number of entries at random increases the error 5.5 to 16 times less. The loss is not confined to a generous rank: on the uncorrupted face images of Section~\ref{sec:orl} at 40 components, the relative error of the Target Polish fit is 0.159, against 0.123 for the ordinary fit. This loss of accuracy increases with the threshold: from a starting value of $10^{-2}$, the factors are 5.7 and 18 (see Section S6 of the supplement). (iii) Stage 1 must be randomly initialized, so the results depend on the seed. (iv) The check on held-out entries is left to the user, and so is its cut, which depends on the noise in the data. The check refuses accurate fits of sparse arrays and does not catch every poor one. It has been tested on three-way arrays. On matrices, it poorly distinguishes between sound and poor fits. A further limitation of the check is described in Section S12 of the supplement. (v) When more than about 15\% of the entries are masked, the second stage is fast for matrices only. For arrays of three modes or more, the form that fills in the masked entries needs too many sweeps, and the slower form that carries the masked residual is used (Section~\ref{sec:mask-is-free}). (vi) The generated matrices are of one size, $120 \times 25$, at two ranks, and the magnitude of the outliers is varied only in Section S10 of the supplement. These experiments identify one situation in which a fixed threshold fails, filled columns of sparse data. Other sizes, magnitudes or geometries of corruption may hold failures that they do not reveal.
+\paragraph{Limitations.} (i) The threshold rule has three constants and a ladder of thresholds (Section S2 of the supplement). They were chosen with the matrix design of Section~\ref{sec:design} in view, including the contamination rates and magnitudes of Section S12 of the supplement. The results on that design therefore show that the rule can be tuned to work across these conditions, not that it would work on new ones. On the two three-way designs of Table~\ref{tab:tensor} that were chosen afterwards, the rule detected at least 91\% of the injected entries in every fit, including where a fixed threshold misses the corruption entirely, but it also raised the threshold on 4 of the 80 arrays without outliers (Section S12). Beyond generated data, it has been tested on one set of images, where it does not raise the threshold. (ii) On matrices without outliers fitted at rank 15, the reconstruction error of the Target Polish fit is 11 times (dense) and 32 times (sparse) that of an ordinary fit, because the entries it removes contain information identifying the additional components. Masking the same number of entries at random increases the error 5.5 to 16 times less. The loss is not confined to a generous rank: on the uncorrupted face images of Section~\ref{sec:orl} at 40 components, the relative error of the Target Polish fit is 0.159, against 0.123 for the ordinary fit. This loss of accuracy increases with the threshold: from a starting value of $10^{-2}$, the factors are 5.7 and 18 (see Section S9 of the supplement). (iii) Stage 1 must be randomly initialized, so the results depend on the seed. (iv) The check on held-out entries is left to the user, and so is its cut, which depends on the noise in the data. The check refuses accurate fits of sparse arrays and does not catch every poor one. It has been tested on three-way arrays. On matrices, it poorly distinguishes between sound and poor fits. A further limitation of the check is described in Section S14 of the supplement. (v) When more than about 15\% of the entries are masked, the second stage is fast for matrices only. For arrays of three modes or more, the form that fills in the masked entries needs too many sweeps, and the slower form that carries the masked residual is used (Section~\ref{sec:mask-is-free}). (vi) The generated matrices are of one size, $120 \times 25$, at two ranks, and the magnitude of the outliers is varied only in Section S12 of the supplement. These experiments identify one situation in which a fixed threshold fails, filled columns of sparse data. Other sizes, magnitudes or geometries of corruption may hold failures that they do not reveal.
 
-\paragraph{Choosing among restarts.} The implementation can run the second stage from several random starts and keep the fit with the smallest residual over the retained entries (Section S5 of the supplement). On matrices this helps: it removes the occasional poor fit. On three-way arrays, however, poor and accurate fits have similar residuals over the retained entries (Section~\ref{sec:tensor}). The residual is therefore not a reliable criterion for choosing among restarts in general, even though it has worked on the matrices we tested.
+\paragraph{Choosing among restarts.} The implementation can run the second stage from several random starts and keep the fit with the smallest residual over the retained entries (Section S8 of the supplement). On matrices this helps: it removes the occasional poor fit. On three-way arrays, however, poor and accurate fits have similar residuals over the retained entries (Section~\ref{sec:tensor}). The residual is therefore not a reliable criterion for choosing among restarts in general, even though it has worked on the matrices we tested.
 
-\paragraph{Future work.} The adaptive rule has three constants and a ladder set on one design. A version that takes them from the data would eliminate the need for them. The check in Section~\ref{sec:check} rests on a cut that the user must set, as well as on at most two random draws. It has the limit described in Section S12 of the supplement. A criterion that does not require a cut would be better.
+\paragraph{Future work.} The adaptive rule has three constants and a ladder set on one design. A version that takes them from the data would eliminate the need for them. The check in Section~\ref{sec:check} rests on a cut that the user must set, as well as on at most two random draws. It has the limit described in Section S14 of the supplement. A criterion that does not require a cut would be better.
 
 \section*{Reproducibility}
 
-The method is implemented in the open-source \texttt{enAInem} package, where the two-stage estimator and the adaptive threshold are the behavior of \texttt{robust=True} from version 2.5; the check of Section~\ref{sec:check} is requested with \texttt{holdout} and \texttt{holdout\_cut}. The tables of Sections~\ref{sec:results} and~\ref{sec:orl} and of the supplement are produced by numbered scripts kept with the package's source (Section S14 of the supplement); all simulations fix their seeds. They were run with Python 3.10.12, NumPy 2.2.6, SciPy 1.15.3 and scikit-learn 1.7.2 on Linux. A fit close to a refusal or to a change of threshold can differ under other versions.
+The method is implemented in the open-source \texttt{enAInem} package, where the two-stage estimator and the adaptive threshold are the behavior of \texttt{robust=True} from version 2.5; the check of Section~\ref{sec:check} is requested with \texttt{holdout} and \texttt{holdout\_cut}. The tables of Sections~\ref{sec:results} and~\ref{sec:orl} and of the supplement are produced by numbered scripts kept with the package's source (Section S16 of the supplement); all simulations fix their seeds. They were run with Python 3.10.12, NumPy 2.2.6, SciPy 1.15.3 and scikit-learn 1.7.2 on Linux. A fit close to a refusal or to a change of threshold can differ under other versions.
 
 % \section*{Acknowledgements}
 % TODO: funding, data access, colleagues to thank.
