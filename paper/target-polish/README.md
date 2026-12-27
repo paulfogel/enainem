@@ -8,6 +8,7 @@ as of 27 December 2026. Work in progress.
 - `supplement.tex`: the supplementary material.
 - `main.bib`: the references of both.
 - `orl_example.png`: Figure 1 of the paper.
+- `REFERENCES.md`: what each reference is cited for, and how it was checked.
 
 This folder is in the repository only. It is not part of the package
 distributed on PyPI.
