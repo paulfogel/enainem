@@ -409,6 +409,12 @@ fixed. That stage is gone: once the weights are binary, section 1 applies and
 the masked fast-HALS estimates directly. Measured on columns, the
 multiplicative refit reaches 0.2001 where the masked refit reaches 0.0059.
 
+*Version 2.5.0 (27 December 2026) changed the default threshold for
+matrices, the start of the second stage, the second-stage solver for
+matrices and the check on held-out entries. See section 16 of
+`DECISIONS.md`; the paper in `paper/target-polish/` describes the method as
+it now stands.*
+
 ## 8. Next
 
 1. Inject outliers at known positions into the real PMC views and score

@@ -116,21 +116,58 @@ test_that("robust arguments reach the backend", {
   strict <- ntf(X, n_components = 3, robust = TRUE, target_polish_tau = 0.2)
   expect_gt(sum(strict$outliers), sum(loose$outliers))
   expect_s3_class(ntf(X, n_components = 3, robust = TRUE, n_restarts = 2), "ntf")
-  expect_equal(loose$tau, 0.01)
   fixed <- ntf(X, n_components = 3, robust = TRUE, adaptive_tau = FALSE)
-  expect_equal(fixed$tau, 0.01)
+  expect_equal(fixed$tau, 0.1)                # the default for a matrix
+  low <- ntf(X, n_components = 3, robust = TRUE, adaptive_tau = FALSE,
+             target_polish_tau = 0.01)
+  expect_equal(low$tau, 0.01)
+  expect_lt(sum(low$outliers), sum(fixed$outliers))
+  expect_error(ntf(X, n_components = 3, robust = TRUE, target_polish_tau = 2),
+               "target_polish_tau")
 })
 
-test_that("robust checks a tensor on held-out entries, and ignores B", {
-  skip_without_backend()
+make_tensor <- function() {
   set.seed(5)
   A <- matrix(rexp(40 * 2), 40); B2 <- matrix(rexp(15 * 2), 15); C <- matrix(rexp(8 * 2), 8)
   X3 <- array(0, dim = c(40, 15, 8))
   for (r in 1:2) X3 <- X3 + outer(outer(A[, r], B2[, r]), C[, r])
-  fit3 <- ntf(X3, n_components = 2, robust = TRUE)
-  expect_lt(fit3$holdout_error, 0.05)
+  X3
+}
+
+test_that("the threshold default depends on the number of modes", {
+  skip_without_backend()
+  X3 <- make_tensor()
+  fit3 <- ntf(X3, n_components = 2, robust = TRUE, adaptive_tau = FALSE)
+  expect_equal(fit3$tau, 0.01)                # the default for three modes or more
   expect_equal(dim(fit3$outliers), dim(X3))
+})
+
+test_that("a robust tensor fit is checked on request only, and a cut refuses", {
+  skip_without_backend()
+  X3 <- make_tensor()
+  expect_null(ntf(X3, n_components = 2, robust = TRUE)$holdout_error)
+  seen <- ntf(X3, n_components = 2, robust = TRUE, holdout = TRUE)
+  expect_true(is.numeric(seen$holdout_error))
+  # a cut above the error on hidden entries accepts the fit, one below refuses it
+  ok <- ntf(X3, n_components = 2, robust = TRUE, holdout = TRUE,
+            holdout_cut = 10 * seen$holdout_error + 0.05)
+  expect_s3_class(ok, "ntf")
+  expect_error(ntf(X3, n_components = 2, robust = TRUE, holdout = TRUE,
+                   holdout_cut = seen$holdout_error / 1000))
+  # the cut applies to an ordinary fit alike
+  expect_error(ntf(X3, n_components = 2, holdout = TRUE, holdout_cut = 1e-9))
+  # and it requires holdout
+  expect_error(ntf(X3, n_components = 2, holdout_cut = 0.05), "requires")
+  expect_error(ntf(X3, n_components = 2, holdout = TRUE, holdout_cut = -1), "holdout_cut")
+})
+
+test_that("nndsvda is accepted, and robust ignores B", {
+  skip_without_backend()
   X <- make_matrix()
+  a <- ntf(X, n_components = 3, init = "nndsvda")
+  expect_s3_class(a, "ntf")
+  expect_identical(a$factors, ntf(X, n_components = 3, init = "nndsvda", random_state = 9)$factors)
+  expect_s3_class(ntf(X, n_components = 3, init = "nndsvda", robust = TRUE), "ntf")
   B <- list(matrix(1, nrow(X), 3), matrix(1, ncol(X), 3))
   expect_warning(ntf(X, n_components = 3, robust = TRUE, B = B), "ignored")
 })

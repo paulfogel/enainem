@@ -13,11 +13,14 @@
 #' @param max_iter Maximum iterations of the coordinate-descent fit.
 #' @param init Initialization. \code{"nndsvd"}, the default, builds the
 #'   starting point from a truncated SVD of the data; it is deterministic, so
-#'   \code{random_state} has no effect on it. \code{"random"} starts from
+#'   \code{random_state} has no effect on it. \code{"nndsvda"} is
+#'   \code{"nndsvd"} with its zeros filled with the mean of the data, the
+#'   better start for dense data such as images. \code{"random"} starts from
 #'   random values instead, which is what makes a multi-start search possible:
 #'   refit with several values of \code{random_state} and keep the best.
-#'   Ignored when \code{B} is supplied, and without effect under
-#'   \code{robust = TRUE}.
+#'   Ignored when \code{B} is supplied. Under \code{robust = TRUE} the
+#'   detection of outliers always starts at random, and \code{init} sets the
+#'   start of the refit that follows.
 #' @param B Optional starting point: a list with one matrix per mode of
 #'   \code{X}, each with as many rows as that mode has levels and
 #'   \code{n_components} columns. An element may be \code{NULL}, in which case
@@ -46,22 +49,38 @@
 #'   that remain; \code{outliers} in the result marks the rejected entries.
 #'   Not a free default: on data with no outliers it still removes entries
 #'   and costs accuracy. Stops with an error when no refit stays on the scale
-#'   of the data, rather than return factors that cannot be trusted. A tensor
-#'   is always fitted with entries held out (see \code{holdout}): a fit whose
-#'   relative error on the hidden entries exceeds 0.05 is tried on a second
-#'   random draw, and refused with an error if that fails too.
+#'   of the data, rather than return factors that cannot be trusted. On a
+#'   sparse array of three modes or more, some fits are poor without any sign
+#'   of it; check them with \code{holdout} and \code{holdout_cut}.
 #' @param holdout Hide a share of the observed entries, drawn at random, fit
 #'   the rest, and report in \code{holdout_error} the relative error on the
 #'   hidden entries; the fit then continues on all entries from where it
 #'   stands. \code{TRUE} hides 10\%; a number in (0, 0.5] hides that share.
 #'   The error says how well the model predicts entries it has not seen,
 #'   which also makes it a criterion for choosing \code{n_components}. It is
-#'   reported, not acted on, except for a robust tensor fit, which holds out
-#'   10\% even when this is \code{FALSE}. A fit on part of the entries takes
-#'   several times longer.
+#'   reported, not acted on, unless \code{holdout_cut} is set. A fit on part
+#'   of the entries takes several times longer.
+#' @param holdout_cut Refuse a fit whose relative error on the hidden entries
+#'   exceeds this value. Requires \code{holdout}. Such a fit is tried once
+#'   more on a second random draw of hidden entries, and the call stops with
+#'   an error if that fails too. \code{NULL}, the default, reports the error
+#'   and refuses nothing. The value depends on the data: 0.05 suits data that
+#'   a sound fit reproduces to within a few percent; otherwise fit once with
+#'   \code{holdout = TRUE} and no cut, and set the cut somewhat above the
+#'   \code{holdout_error} obtained. Recommended with \code{robust = TRUE} on
+#'   sparse arrays of three modes or more; on a matrix the error on hidden
+#'   entries separates sound fits from poor ones badly.
 #' @param target_polish_tau Weight below which an entry is treated as an
-#'   outlier, used only under \code{robust = TRUE}. With
-#'   \code{adaptive_tau = TRUE} it is the lowest value the threshold can take.
+#'   outlier, used only under \code{robust = TRUE}. \code{NULL}, the default,
+#'   means 0.1 for a matrix and 0.01 for an array of three modes or more.
+#'   With \code{adaptive_tau = TRUE} it is the lowest value the threshold can
+#'   take. The threshold sets the share of outliers the detector tolerates:
+#'   outliers of equal size are detected only if their share of the entries
+#'   is below \code{1 / log(1 / target_polish_tau)}, about 22\% at 0.01 and
+#'   43\% at 0.1, and outliers of unequal size at a smaller share. A higher
+#'   value sets aside more sound entries when outliers are few: lower it when
+#'   outliers are expected to be rare, particularly on sparse data fitted at
+#'   a generous rank.
 #' @param adaptive_tau Raise the threshold when the rejected entries
 #'   concentrate onto whole lines, which is how line-wise corruption shows.
 #'   A line that is then at least 90\% rejected is rejected whole. \code{tau}
@@ -108,10 +127,11 @@
 #'   dim(fitted(fit))
 #' }
 #' @export
-ntf <- function(X, n_components, init = c("nndsvd", "random"), B = NULL,
+ntf <- function(X, n_components, init = c("nndsvd", "nndsvda", "random"), B = NULL,
                 update = NULL, alpha = NULL, l1_ratio = 1, tol = 1e-6, max_iter = 200, random_state = 0,
                 force_all_finite = TRUE, robust = FALSE, holdout = FALSE,
-                target_polish_tau = 1e-2, adaptive_tau = TRUE, n_restarts = 1,
+                holdout_cut = NULL, target_polish_tau = NULL,
+                adaptive_tau = TRUE, n_restarts = 1,
                 use_randomized_svd = FALSE, dim_order = NULL,
                 shuffle = FALSE, warn_convergence = FALSE, verbose = 0) {
   require_backend()
@@ -136,6 +156,26 @@ ntf <- function(X, n_components, init = c("nndsvd", "random"), B = NULL,
   } else {
     holdout <- isTRUE(holdout)
   }
+  if (!is.null(holdout_cut)) {
+    if (!is.numeric(holdout_cut) || length(holdout_cut) != 1L ||
+        is.na(holdout_cut) || holdout_cut <= 0) {
+      stop("`holdout_cut` must be NULL or a positive number.", call. = FALSE)
+    }
+    if (identical(holdout, FALSE)) {
+      stop("`holdout_cut` requires `holdout`: set `holdout = TRUE`, or the ",
+           "share of entries to hide.", call. = FALSE)
+    }
+    holdout_cut <- as.numeric(holdout_cut)
+  }
+  if (!is.null(target_polish_tau)) {
+    if (!is.numeric(target_polish_tau) || length(target_polish_tau) != 1L ||
+        is.na(target_polish_tau) || target_polish_tau <= 0 ||
+        target_polish_tau >= 1) {
+      stop("`target_polish_tau` must be NULL or a number between 0 and 1.",
+           call. = FALSE)
+    }
+    target_polish_tau <- as.numeric(target_polish_tau)
+  }
   if (robust && !is.null(B)) {
     warning("`B` is ignored under `robust = TRUE`.", call. = FALSE)
     B <- NULL
@@ -154,6 +194,7 @@ ntf <- function(X, n_components, init = c("nndsvd", "random"), B = NULL,
     force_all_finite = isTRUE(force_all_finite),
     robust        = robust,
     holdout       = holdout,
+    holdout_cut   = holdout_cut,
     target_polish_tau = target_polish_tau,
     adaptive_tau  = isTRUE(adaptive_tau),
     n_restarts    = as_py_int(n_restarts, "n_restarts"),

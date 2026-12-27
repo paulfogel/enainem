@@ -100,6 +100,9 @@ way.
 
 ## 5. `tau`: 1e-2, exposed, not a function of sparsity
 
+*Superseded in 2.5.0 for matrices, whose default is now 0.1: see section 16.
+What follows is the reasoning of 24 December 2026, kept as it was.*
+
 `tau` has about one order of magnitude of usable room. Below 1e-2, detection
 of line-filling corruption collapses -- such corruption is partly accommodated
 by the model, so its weights land near 1e-3 rather than the 1e-31 of a
@@ -361,6 +364,9 @@ source of non-finite fits.
 
 ## 13. Tensors: accepted behind a check on held-out entries (2.3.0)
 
+*Changed in 2.5.0: the check is made on request only, with a cut the user
+sets (`holdout`, `holdout_cut`): see section 16.*
+
 **Decision.** Under `robust=True` a tensor is not fitted directly. 10% of
 its observed entries are hidden at random before anything else; the robust
 fit (detector, mask, refit) runs on the other 90%; the hidden entries are
@@ -541,6 +547,64 @@ Per design and density (refused; closer / same / further; ordinary poor):
 O dense 0; 0/40/0; 0.  O sparse 13; 6/17/4; 20.
 A dense 0; 0/40/0; 0.  A sparse 15; 4/21/0; 7.
 B dense 0; 0/40/0; 0.  B sparse 0; 3/37/0; 3.
+
+## 16. Version 2.5.0 (26 and 27 December 2026)
+
+Four decisions, each with the measurement behind it. Outputs are in
+`compute-record-2.5.0.md`.
+
+**The default threshold depends on the number of modes: 0.1 for a matrix,
+0.01 for three modes or more.** The threshold is the share of outliers the
+detector tolerates. With a share `f` of the entries at residual `r` and the
+rest well fitted, the scale is `s2 = f r^2`, so the outliers' weight is
+`exp(-1/f)` whatever `r`; they fall below `tau` only if
+`f < 1 / log(1/tau)`: 22% at 0.01, 43% at 0.1. Unequal outliers are caught at
+a smaller share. On the ORL images with 15% of the pixels whitened (`32`),
+0.01 sets aside 53 to 56% of them (RRE 0.338 and 0.171) and 0.1 all of the
+blocks and 94% of the scattered ones (RRE 0.135 and 0.131). The price on
+matrices without outliers (`07`): 226 entries set aside against 145 (dense),
+102 against 65 (sparse); at rank 15 the error is 11 and 32 times the ordinary
+fit's from 0.1, against 5.7 and 18 from 0.01. For tensors 0.01 is kept: from
+0.1 the rule raises the threshold in 33 of 80 fits of designs 2 and 3 without
+outliers (16 of 40 and 17 of 40), against 4 of 80 from 0.01 (`30`).
+
+**`init` sets the start of the second stage; `"nndsvda"` added; the default
+stays `"nndsvd"`.** Stage 1 still starts at random. On matrices with a share
+of zeroed factor entries from none to 0.9 (`33`), the three starts give the
+same median error at rank 3; NNDSVD gives no poor fit in any of 28
+conditions, NNDSVD with filled zeros 1 of 20 in one, a random start 1 to 4 of
+20 in four, all on the sparsest data. On the ORL images the error does not
+depend on the start but the clustering of the loadings does (accuracy 0.71
+from `"nndsvda"` against 0.45 from `"nndsvd"` on the uncorrupted images).
+
+**The second stage fills in the masked entries, for matrices only.** Above
+15% masked, a matrix is refitted by alternating a fill of the masked entries
+with the current fit and ordinary fast-HALS sweeps (limit 200 sweeps). Same
+loss, same solution; a sweep costs 4.3 ms against 112 ms on a 1110 x 400
+matrix at rank 40 with 16% masked. Not for tensors: the same solution needed
+265 to 720 sweeps in 9 of 10 arrays tried and over 2,000 in one, and at 200
+sweeps one fit was accepted with wrong factors. A version with a limit of
+5 x `max_iter` and a fallback to the exact solver was tested and not adopted:
+26 fewer good tensor fits accepted (552 against 578) and the ORL fits 2 to 3
+times slower.
+
+**`holdout_cut`: the check is on request, with a cut the user sets, the same
+for every array and fit.** A fixed cut of 0.05 refuses every sound fit of a
+design with 30% noise (154 of 154). A cut on the ratio of the error on
+hidden entries to the error on kept entries was tried and not adopted: it
+accepts 22 of 30 poor fits. On matrices the error on hidden entries is a
+poor signal (of 226 fits, 102 are above 0.05 and 59 of those are sound), and
+holding entries out costs the fast first stage (19 to 23 s instead of 1.5 s
+on the ORL images). So nothing is held out unless asked, `holdout_cut`
+requires `holdout`, and the check is recommended for robust fits of sparse
+arrays of three modes or more.
+
+**Time on data without outliers (`34`).** The Target Polish fit takes 3 to 15
+times as long as an ordinary fit on matrices (the ORL images included) and 4
+to 13 times on three-way arrays; a weighted fit by multiplicative updates,
+written for the comparison and not tuned, 38 to 177 and 76 to 550 times. On
+the uncorrupted ORL images the relative error is 0.123 (ordinary), 0.159
+(Target Polish) and 0.170 (weighted).
 
 ## Outside `_polish.py`
 

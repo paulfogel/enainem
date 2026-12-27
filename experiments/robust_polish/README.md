@@ -14,8 +14,8 @@ Run from this directory. If enainem is not installed:
 
     ENAINEM=/path/to/enainem python3 exp1_lts_vs_polish.py
 
-Numbered scripts, 2.3.0. Each takes the repository path as its first
-argument: `python 19_matrix_design.py ../..`
+Numbered scripts, 2.3.0 to 2.5.0. Each takes the repository path as its
+first argument: `python 19_matrix_design.py ../..`
 
     01  stage-2 architecture (add `fixed` for the fixed threshold)
     02  restarts and refit tolerance
@@ -44,10 +44,21 @@ argument: `python 19_matrix_design.py ../..`
         set, fixed threshold against rule
     31  three-way arrays without outliers: the robust fit against the
         ordinary fit, both scored against the generating factors
-    _harness.py  generators and scoring shared by 19 to 21
+    32  the ORL face images with 15% of their pixels whitened: ordinary,
+        robust and weighted fits; `figure` draws the example of the paper
+    33  the start of the second stage by sparsity of the data
+    34  time and error of the ordinary, robust and weighted fits on data
+        without outliers (matrices, three-way arrays, the ORL images)
+    _harness.py  generators and scoring shared by 19 to 34
+    _with_tau.py  runs a numbered script with another default threshold
+    orl_37x30.npz, orl_README.txt  the ORL (AT&T) face images reduced to
+        37 x 30 pixels, and the database's own README with its request
+        for credit
 
-Each script prints the table it measures and nothing else. Roughly 1 to 2
-minutes each on one core.
+Each script prints the table it measures and nothing else. Roughly 1 to 5
+minutes each on one core; 32 with the weighted fit takes about 10. The
+outputs behind the paper in `paper/target-polish/` are in
+`compute-record-2.5.0.md`.
 
 ## Known item, before this folder is committed
 

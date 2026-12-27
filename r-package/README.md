@@ -99,14 +99,15 @@ which(fit$outliers, arr.ind = TRUE)   # the entries that were rejected
 
 `fit$outliers` and `fit$used` are logical matrices shaped like `X`, and
 `fit$relative_error` is computed over the kept entries. `target_polish_tau`
-sets the detection threshold and `n_restarts` the number of refits. With
+sets the detection threshold, by default 0.1 for a matrix and 0.01 for an
+array of three modes or more, and `n_restarts` the number of refits. With
 `adaptive_tau = TRUE`, the default, the threshold is raised when the rejected
 entries concentrate onto whole rows or columns, and `fit$tau` is the
 threshold used. A fit whose every refit runs away from the data stops with an
-error instead of returning factors. A tensor is fitted on 90% of its entries
-and checked on the rest: `fit$holdout_error` is its relative error there;
-above 0.05 a second random draw is tried, and if that fails too the fit stops
-with an error. The flag
+error instead of returning factors. On a sparse array of three modes or
+more, some fits are poor without any sign of it: check them with
+`holdout = TRUE` and a `holdout_cut` (next section). `init` sets the start of
+the refit; `"nndsvda"` suits dense data such as images. The flag
 is not a free default: on data with no outliers it still removes entries and
 costs accuracy, so look at `fit$outliers` before trusting a fit. It is
 not available for `ism()`. The main README describes
@@ -120,7 +121,7 @@ its limits.
 sapply(1:7, function(k) ntf(X, n_components = k, holdout = TRUE)$holdout_error)
 ```
 
-It is reported and nothing is refused on it. Expect such a fit to take several times longer than the regular one.
+It is reported and nothing is refused on it, unless `holdout_cut` is given: a fit whose error on the hidden entries exceeds the cut is tried on a second random draw, and the call stops with an error if that fails too. The cut depends on the data; fit once without it and set it somewhat above the `holdout_error` obtained. Expect a fit with entries held out to take several times longer than the regular one.
 
 ## Regularization
 
@@ -170,7 +171,7 @@ the one R function. Three things to know:
 
 - `dim_order` is counted from 1 in R, as R counts dimensions, and is an
   argument of `ntf()` only: the backend rejects it for a multi-view fit.
-- `robust`, `target_polish_tau`, `adaptive_tau` and `n_restarts` are arguments of `ntf()`
+- `robust`, `holdout`, `holdout_cut`, `target_polish_tau`, `adaptive_tau` and `n_restarts` are arguments of `ntf()`
   only. The backend does not apply outlier resistance to ISM.
 - `alpha` and `l1_ratio`, the regularization arguments of `fit_transform`,
   are arguments of `ntf()` only. The backend ignores them for a multi-view

@@ -4,6 +4,61 @@ What changes for someone using the package. The measurements and reasoning
 behind each choice are in `experiments/robust_polish/DECISIONS.md` and
 `METHODS.md`; the full history is in the git log.
 
+## 2.5.0 (2026-12-27)
+
+Changes to `robust=True` (Target Polish) and to `holdout`.
+
+### Changed
+
+- **The default threshold depends on the number of modes.**
+  `target_polish_tau` now defaults to `None`: 0.1 for a matrix, 0.01 for an
+  array of three modes or more. Before, it was 0.01 for both. A robust fit of
+  a matrix therefore sets aside more entries than in 2.4.0; pass
+  `target_polish_tau=0.01` for the earlier behavior. The threshold is the
+  share of outliers the detector tolerates: outliers of equal size are
+  detected only below a share of `1 / log(1 / tau)` of the entries, about 22%
+  at 0.01 and 43% at 0.1. On images with 15% of their pixels whitened, 0.01
+  sets aside about half of them and 0.1 nearly all
+  (`experiments/robust_polish/32_orl_faces.py`).
+- **A robust tensor fit is no longer checked by default.** In 2.3.0 and 2.4.0
+  a tensor fitted with `robust=True` was always checked on held-out entries
+  at a cut of 0.05 and could be refused. Nothing is held out now unless
+  `holdout` is set, and nothing is refused unless `holdout_cut` is set. The
+  rule is the same for matrices and tensors, and for robust and ordinary
+  fits. For the earlier behavior:
+  `EnAInem(robust=True, holdout=True, holdout_cut=0.05)`. The check remains
+  recommended for robust fits of sparse arrays of three modes or more.
+- **`init` now sets the start of the second stage of a robust fit.** The
+  detection of outliers still starts at random. Before, `init` had no effect
+  under `robust=True`. The default, `"nndsvd"`, is what was used before.
+
+### Added
+
+- **`holdout_cut`**, default `None`. With `holdout`, a fit whose relative
+  error on the hidden entries exceeds the cut is tried on a second random
+  draw, and `UnverifiedFitError` is raised if that fails too. It requires
+  `holdout`. The cut depends on the data: fit once with `holdout=True` alone
+  and set it somewhat above the `holdout_error_` obtained.
+- **`init="nndsvda"`**: NNDSVD with its zeros filled with the mean of the
+  data, the better start for dense data such as images. ISM treats it as
+  `"nndsvd"`.
+- A faster second stage for matrices with many entries set aside (more than
+  about 15%): the masked entries are filled with the current fit between
+  ordinary sweeps. Same solution; on a 1110 x 400 matrix at rank 40 a sweep
+  takes about 25 times less. Not used for tensors, where it needs too many
+  sweeps.
+- In R: `ntf()` gains `holdout_cut` and `init = "nndsvda"`, and its
+  `target_polish_tau` defaults to `NULL` with the same meaning as in Python.
+  The R package requires the Python package at 2.5.0 or later.
+
+### Repository only (not in the PyPI distribution)
+
+- `paper/target-polish/`: LaTeX sources of the paper and its supplement.
+- `experiments/robust_polish/`: scripts 32 (face images), 33 (start of the
+  second stage) and 34 (time and error on data without outliers), and the
+  ORL face images reduced to 37 x 30 pixels (`orl_37x30.npz`, credit AT&T
+  Laboratories Cambridge).
+
 ## 2.4.0 (2026-12-25)
 
 ### Added
