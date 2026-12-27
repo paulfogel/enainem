@@ -200,7 +200,7 @@ def _initialize_ntf(
     n_components : int
         The number of components desired in the approximation.
 
-    init :  {'random', 'nndsvd', 'custom'}, default='nndsvd'
+    init :  {'random', 'nndsvd', 'nndsvda', 'custom'}, default='nndsvd'
         Method used to initialize the procedure.
         Valid options:
 
@@ -208,14 +208,13 @@ def _initialize_ntf(
             sqrt(X.mean() / n_components).
 
         - 'nndsvd': Nonnegative Double Singular Value Decomposition (NNDSVD)
-            initialization (better for sparseness)
+            initialization (better for sparse data)
+
+        - 'nndsvda': NNDSVD with its zeros filled with the mean of X, to the
+            power 2 / ndim (the mean itself for a matrix, as in
+            scikit-learn). Better for dense data.
 
         - 'custom': use custom list of arrays B.
-
-        Not used when ``robust=True``: the detector starts from a random
-        point, because an SVD of data that may be corrupted is bent by the
-        outliers it is meant to find, and the refit that follows starts from
-        an SVD of the data with those entries already masked out.
     
     dim_order : int or None, default=None
         The order of dimensions to be used in _nndsvd
@@ -293,4 +292,9 @@ def _initialize_ntf(
                 "When init=='custom', B list must be provided. Set "
                 "init='nndsvd' or 'random' to initialize B."
             )
-        return _nndsvd(X, n_components, use_randomized_svd, dim_order)
+        B = _nndsvd(X, n_components, use_randomized_svd, dim_order)
+        if init == "nndsvda":
+            fill = X.mean() ** (2 / X.ndim)
+            for b in B:
+                b[b == 0] = fill
+        return B

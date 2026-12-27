@@ -516,6 +516,32 @@ shortened by the warm start in this design, where both reach `max_iter`.
 **Limits.** One tensor shape for sections on draws, cold against warm and
 the blind spot; generated data only; the cut of 0.05 was not re-tuned.
 
+## 15. Three-way arrays without outliers (26 Dec 2026, on 2.4.0)
+
+Question: when nothing is wrong with the data, does `robust=True` return what
+the ordinary fit returns? `31_clean_arrays.py`: the three tensor designs
+without corruption, 20 replicates per cell, each array fitted with and
+without `robust=True`, both scored against the generating factors (smallest
+matched similarity of a component, product of cosines over the modes).
+
+- **Dense, 120 arrays:** no refusal; both fits score 1.00 in every replicate.
+  Robust sets aside 3.6% to 5.1% of the entries (median); NRMSE 0.008 against
+  0.005 at the lower rank of designs O and A, about equal at the higher rank.
+  Unlike matrices at a generous rank (section 12), there is no cost.
+- **Sparse, 120 arrays:** 28 refused, all by the held-out check, none
+  run-away. Of the 92 accepted: 75 as close to the truth as the ordinary fit
+  (within 0.05), 13 closer, 4 further. The 4 are at rank 15 of design O, where
+  neither fit recovers the truth (median score 0.01 and 0.00).
+- **The ordinary fit is itself poor (score below 0.9) on 30 of the 120 sparse
+  arrays** (20 in O, 7 in A, 3 in B); the 13 "closer" are among them. From a
+  random start (`init="random"`) it is poor in 57, so the NNDSVD start is not
+  the cause. Why the robust fit does better on those 13 is not established.
+
+Per design and density (refused; closer / same / further; ordinary poor):
+O dense 0; 0/40/0; 0.  O sparse 13; 6/17/4; 20.
+A dense 0; 0/40/0; 0.  A sparse 15; 4/21/0; 7.
+B dense 0; 0/40/0; 0.  B sparse 0; 3/37/0; 3.
+
 ## Outside `_polish.py`
 
 ### The Cython kernel is kept

@@ -42,6 +42,8 @@ argument: `python 19_matrix_design.py ../..`
     29  where the error sits in two poor fits that pass the check
     30  the threshold rule on the two three-way designs chosen after it was
         set, fixed threshold against rule
+    31  three-way arrays without outliers: the robust fit against the
+        ordinary fit, both scored against the generating factors
     _harness.py  generators and scoring shared by 19 to 21
 
 Each script prints the table it measures and nothing else. Roughly 1 to 2

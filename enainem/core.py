@@ -79,7 +79,7 @@ from ._ism import Concat, Embed, View, _fit_integrate_sources
 from ._polish import _fit_polished_coordinate_descent, _fit_verified_polished
 
 
-def _polished_with_mask(*args, verify=False, holdout=None, refuse=True,
+def _polished_with_mask(*args, verify=False, holdout=None, cut=None,
                         **kwargs):
     """Run the robust solver and keep what the four-tuple has no room for.
 
@@ -91,7 +91,7 @@ def _polished_with_mask(*args, verify=False, holdout=None, refuse=True,
     try:
         if verify:
             share = {} if not holdout else {"holdout": holdout}
-            out = _fit_verified_polished(*args, info=info, refuse=refuse,
+            out = _fit_verified_polished(*args, info=info, cut=cut,
                                          **share, **kwargs)
         else:
             out = _fit_polished_coordinate_descent(*args, return_mask=True,
@@ -149,24 +149,27 @@ class EnAInem(BaseEstimator):
     n_components: int
         Number of components.
     
-    init: Literal['random', 'nndsvd', 'custom'], default='nndsvd'
-        The method used for the initialization of the NTF decomposition.
+    init: Literal['nndsvd', 'nndsvda', 'random', 'custom'], default='nndsvd'
+        The starting point of the decomposition.
 
-        'nndsvd' builds the starting point from a truncated SVD of the data
-        and is deterministic, so ``random_state`` has no effect on it.
+        'nndsvd' builds it from a truncated SVD of the data. About half of
+        its entries are zero. Recommended for sparse data. Deterministic.
 
-        'random' starts from random values, which is what makes a multi-start
-        search possible: refit with several values of ``random_state`` and
-        keep the best. In ISM this seeds the preliminary NMF on the
-        concatenated views and nothing else, so differences between runs are
-        attributable to that one step.
+        'nndsvda' is 'nndsvd' with its zeros filled with the mean of the
+        data. Recommended for dense data such as images, where the zeros of
+        'nndsvd' give factors that reconstruct as well but separate groups
+        of samples less well. Deterministic.
+
+        'random' starts from random values: refit with several values of
+        ``random_state`` and keep the best. In ISM this seeds the
+        preliminary NMF on the concatenated views and nothing else.
 
         'custom' takes the starting point from the supplied ``B``.
 
-        None of the three has any effect under ``robust=True``, which starts
-        its detector from a random point and its refit from an SVD of the
-        masked data. A robust fit is therefore reproducible only if
-        ``random_state`` is pinned; left at None it differs from run to run.
+        Under ``robust=True`` the detector always starts at random, because
+        an SVD of the data is shaped by the outliers it is meant to find.
+        ``init`` then sets the start of the second-stage fit, on the data
+        without the flagged entries. ISM treats 'nndsvda' as 'nndsvd'.
 
     use_randomized_svd: bool, default=False
         use scikit-learn randomized svd. If False, numpy.linalg.svds is used.
@@ -180,8 +183,8 @@ class EnAInem(BaseEstimator):
     random_state: int, RandomState instance or None, default=0
         Used when ``init`` == 'random', and always when ``robust=True``, whose
         detector starts from a random point whatever ``init`` says. With
-        ``init='nndsvd'``, ``robust=False`` and ``shuffle=False`` the fit is
-        deterministic and this has no effect.
+        ``init`` 'nndsvd' or 'nndsvda', ``robust=False`` and ``shuffle=False``
+        the fit is deterministic and this has no effect.
 
         **A robust fit is reproducible only if this is pinned to a fixed
         value.** Left at None it varies from run to run, and so do the mask
@@ -229,15 +232,13 @@ class EnAInem(BaseEstimator):
         were rejected. Raises ``DivergedFitError`` when no refit stays on the
         scale of the data, rather than return factors that cannot be trusted.
 
-        A tensor is always fitted with entries held out (see ``holdout``):
-        a fit whose relative error on the hidden entries exceeds 0.05 is
-        tried on a second random draw, and raises ``UnverifiedFitError`` if
-        that fails too. The check refuses mostly on sparse tensors, including
-        some sound fits.
+        On a sparse array of three modes or more, some fits are poor without
+        any sign of it; check them with ``holdout`` and ``holdout_cut``.
 
         Not a free default: on data with no outliers it still trims, costing
         about 20% in accuracy at low rank and considerably more at high rank.
-        ``init`` has no effect when this is set; see its entry above.
+        The detector starts at random whatever ``init`` says; ``init`` sets
+        the start of the second stage.
 
     holdout : bool or float, default=False
         Hide a share of the observed entries, drawn at random, fit the rest,
@@ -246,15 +247,46 @@ class EnAInem(BaseEstimator):
         True hides 10%; a number in (0, 0.5] hides that share. The error says
         how well the model predicts entries it has not seen, which also makes
         it a criterion for choosing ``n_components``. It is reported, not
-        acted on, except for a robust tensor fit (see ``robust``), which
-        holds out 10% even when this is False. A fit on part of the entries
+        acted on, unless ``holdout_cut`` is set. A fit on part of the entries
         cannot use the fast algorithm and takes several times longer. NTF
         only.
 
-    target_polish_tau : float, default=1e-2
+    holdout_cut : float or None, default=None
+        Refuse a fit whose relative error on the hidden entries exceeds this
+        value. Requires ``holdout``. Such a fit is tried once more on a
+        second random draw of hidden entries, and ``UnverifiedFitError`` is
+        raised if that fails too; ``holdout_error_`` holds the error either
+        way. None reports the error and refuses nothing.
+
+        The value depends on the data. 0.05 suits data that a sound fit
+        reproduces to within a few percent. Otherwise fit once with
+        ``holdout=True`` and no cut: ``holdout_error_`` is about what a sound
+        fit reaches on entries it has not seen, and the cut belongs somewhat
+        above it. Recommended with ``robust=True`` on sparse arrays of three
+        modes or more; on a matrix the error on hidden entries separates
+        sound fits from poor ones badly.
+
+    target_polish_tau : float or None, default=None
         Weight below which an entry is treated as an outlier, used only when
-        ``robust=True``. With ``adaptive_tau=True`` it is the lowest value
-        the threshold can take.
+        ``robust=True``. None means 0.1 for a matrix and 0.01 for an array of
+        three modes or more. With ``adaptive_tau=True`` it is the lowest
+        value the threshold can take.
+
+        The threshold sets the share of outliers the detector tolerates. An
+        entry with residual ``r`` gets the weight ``exp(-r**2 / s2)``, with
+        ``s2`` the mean squared residual. If a share ``f`` of the entries are
+        outliers with residual ``r`` and the rest fit well, the outliers make
+        up the scale themselves, ``s2 = f * r**2``, so their weight is
+        ``exp(-1 / f)`` whatever their size. They fall below the threshold
+        only if ``f < 1 / log(1 / target_polish_tau)``: about 22% at 0.01 and
+        43% at 0.1. Outliers of unequal size are caught at a smaller share,
+        the smallest ones slipping through first.
+
+        A higher value tolerates more outliers and sets aside more sound
+        entries when there are few. Lower it when outliers are expected to
+        be rare, particularly on sparse data fitted at a generous rank.
+        Raise it, on an array of three modes or more, when a large share of
+        moderate outliers is expected.
 
     adaptive_tau : bool, default=True
         Raise the threshold above ``target_polish_tau`` when the mask
@@ -316,7 +348,7 @@ class EnAInem(BaseEstimator):
 
     _parameter_constraints: dict = {
         "n_components": [Interval(Integral, 1, None, closed="left")],
-        "init": [StrOptions({"random", "nndsvd", "custom"}), None],
+        "init": [StrOptions({"random", "nndsvd", "nndsvda", "custom"}), None],
         "use_randomized_svd": ["boolean"],
         "tol": [Interval(Real, 0, None, closed="left")],
         "max_iter": [Interval(Integral, 1, None, closed="left")],
@@ -335,7 +367,8 @@ class EnAInem(BaseEstimator):
         "H_mask": [list, None],
         "robust": ["boolean"],
         "holdout": ["boolean", Interval(Real, 0, 0.5, closed="right")],
-        "target_polish_tau": [Interval(Real, 0, 1, closed="neither")],
+        "holdout_cut": [Interval(Real, 0, None, closed="neither"), None],
+        "target_polish_tau": [Interval(Real, 0, 1, closed="neither"), None],
         "adaptive_tau": ["boolean"],
         "n_restarts": [Interval(Integral, 1, None, closed="left")],
         "warn_convergence": ["boolean"],
@@ -363,7 +396,8 @@ class EnAInem(BaseEstimator):
         H_mask=None,
         robust=False,
         holdout=False,
-        target_polish_tau=1e-2,
+        holdout_cut=None,
+        target_polish_tau=None,
         adaptive_tau=True,
         n_restarts=1,
         warn_convergence=False,
@@ -387,6 +421,7 @@ class EnAInem(BaseEstimator):
         self.H_mask = H_mask
         self.robust = robust
         self.holdout = holdout
+        self.holdout_cut = holdout_cut
         self.target_polish_tau = target_polish_tau
         self.adaptive_tau = adaptive_tau
         self.n_restarts = n_restarts
@@ -563,11 +598,15 @@ class EnAInem(BaseEstimator):
             if verbose >= 1:
                 print("Applying fast hals...")
             share = _fraction(self.holdout)
+            if self.holdout_cut is not None and not share:
+                raise ValueError(
+                    "holdout_cut requires holdout: set holdout=True, or the "
+                    "share of entries to hide.")
             start = None
             if B is None:
-                # robust=True discards this start for every updatable mode, so
-                # computing an SVD here would be pure waste; the cheap random
-                # start carries the shapes the solver reads off it.
+                # The detector of robust=True starts at random whatever init
+                # says; this start only carries the shapes it reads. The
+                # second stage builds its own start from the masked data.
                 init = "random" if self.robust else self.init
 
                 def start(data):
@@ -585,28 +624,20 @@ class EnAInem(BaseEstimator):
             solver = _fit_coordinate_descent
             if self.robust:
                 solver = _polished_with_mask
-                if self.init == "custom":
-                    warnings.warn(
-                        "robust=True ignores init: the detector starts from a"
-                        " random point and the refit from an SVD of the masked"
-                        " data, so the B supplied with init='custom' is"
-                        " discarded for every updatable mode.",
-                        UserWarning,
-                        stacklevel=2,
-                    )
             extra = {"shuffle": self.shuffle}
             held = {}
             if self.robust:
-                # A tensor is checked and can be refused; a matrix is checked
-                # only on request, and its error only reported.
+                # Entries are held out on request, and the fit is refused
+                # on their error only when a cut is given.
                 extra.update(target_polish_tau=self.target_polish_tau,
                              adaptive_tau=self.adaptive_tau,
                              n_restarts=self.n_restarts,
-                             verify=X.ndim > 2 or share > 0,
-                             holdout=share, refuse=X.ndim > 2)
+                             refit_init=self.init or "nndsvd",
+                             verify=share > 0, holdout=share,
+                             cut=self.holdout_cut)
             elif share:
                 solver = _fit_with_holdout
-                extra.update(fraction=share, info=held,
+                extra.update(fraction=share, info=held, cut=self.holdout_cut,
                              start=start if B is None else None)
             try:
                 B, n_iter, violation, relative_error = solver(
@@ -648,7 +679,7 @@ class EnAInem(BaseEstimator):
                 print("fast-hals applied.")
             return res
         elif isinstance(X, list):
-            if self.holdout:
+            if self.holdout or self.holdout_cut is not None:
                 warnings.warn("holdout applies to NTF only and is ignored for"
                               " ISM.", UserWarning, stacklevel=2)
             # Validate X, B and update

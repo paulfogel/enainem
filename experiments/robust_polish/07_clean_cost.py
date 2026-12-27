@@ -16,7 +16,7 @@ import sys, warnings; warnings.filterwarnings("ignore")
 REPO = sys.argv[1] if len(sys.argv) > 1 else "."
 sys.path.insert(0, REPO)
 import numpy as np
-from enainem import EnAInem
+from enainem import EnAInem, DivergedFitError
 
 N_REP = 20
 
@@ -37,13 +37,18 @@ def generate(rep, rank, sparse, zero_frac=0.70):
 
 
 def nrmse(X, rec, where=None):
+    if rec is None:
+        return np.nan
     sel = np.ones(X.shape, bool) if where is None else where
     return np.sqrt(((X[sel] - rec[sel]) ** 2).mean()) / X[sel].std()
 
 
 def fit(X, rank, rep, **kw):
     m = EnAInem(n_components=rank, random_state=20_000 + rep, **kw)
-    out = m.fit_transform(X)
+    try:
+        out = m.fit_transform(X)
+    except DivergedFitError:            # refused: every refit ran away
+        return m, None
     return m, out["B"][0] @ out["B"][1].T
 
 
@@ -64,7 +69,8 @@ for sparse in (False, True):
         trim_record[(sparse, rank)] = int(np.median(t))
         print(f"{'sparse' if sparse else 'dense':7s} {rank:5d} "
               f"{np.median(o):8.4f} /{max(o):8.4f} "
-              f"{np.median(r):8.4f} /{max(r):8.4f} {int(np.median(t)):9d}")
+              f"{np.nanmedian(r):8.4f} /{np.nanmax(r):8.4f} {int(np.median(t)):9d}"
+              f"   refused {int(np.isnan(r).sum())}")
 
 print("\n(b) which entries, or how many? rank 15, same count masked at random")
 print(f"{'data':7s} {'robust':>10s} {'random mask':>13s} {'count':>7s}")
@@ -81,8 +87,8 @@ for sparse in (False, True):
         Xm.ravel()[flat] = np.nan
         _, rec_m = fit(Xm, 15, rep, robust=False, force_all_finite=False)
         rnd.append(nrmse(X, rec_m))
-    print(f"{'sparse' if sparse else 'dense':7s} {np.median(rob):10.4f} "
-          f"{np.median(rnd):13.4f} {count:7d}")
+    print(f"{'sparse' if sparse else 'dense':7s} {np.nanmedian(rob):10.4f} "
+          f"{np.nanmedian(rnd):13.4f} {count:7d}")
 
 print("\n(c) how much restarts recover, rank 15, clean data")
 print(f"{'data':7s} {'1 restart':>10s} {'5 restarts':>11s}")
@@ -93,4 +99,4 @@ for sparse in (False, True):
         _, r1 = fit(X, 15, rep, robust=True, n_restarts=1)
         _, r5 = fit(X, 15, rep, robust=True, n_restarts=5)
         one.append(nrmse(X, r1)); five.append(nrmse(X, r5))
-    print(f"{'sparse' if sparse else 'dense':7s} {np.median(one):10.4f} {np.median(five):11.4f}")
+    print(f"{'sparse' if sparse else 'dense':7s} {np.nanmedian(one):10.4f} {np.nanmedian(five):11.4f}")

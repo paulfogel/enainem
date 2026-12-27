@@ -1,8 +1,9 @@
-"""Three-way data through the estimator: EnAInem(robust=True) on a tensor.
+"""Three-way data through the estimator: EnAInem(robust=True, holdout=True,
+holdout_cut=0.05) on a tensor.
 
-The estimator hides 10% of the entries, fits, checks the fit on the hidden
-entries and refuses it above a relative error of 0.05 (UnverifiedFitError),
-or when every refit runs away (DivergedFitError). An accepted fit is "good"
+So asked, the estimator hides 10% of the entries, fits, checks the fit on the
+hidden entries and refuses it above a relative error of 0.05 on two draws
+(UnverifiedFitError), or when every refit runs away (DivergedFitError). An accepted fit is "good"
 when its NRMSE on the honest entries is below 0.1.
 
   O  40 x 25 x 12, ranks 3 and 15, the design the cut was set on
@@ -13,6 +14,8 @@ Run:  python 25_estimator_three_way.py /path/to/repo O|A|B [replicates]
 """
 from _harness import *
 from enainem import UnverifiedFitError
+
+CHECK = dict(holdout=True, holdout_cut=0.05)
 
 DESIGNS = {
     "O": dict(dims=(40, 25, 12), ranks=(3, 15)),
@@ -70,7 +73,7 @@ for sparse in (False, True):
             for rep in range(NREP):
                 X = make(rep, rank, sparse)
                 Xc, bad = spoil(X, rep, kind)
-                m = EnAInem(n_components=rank, robust=True, random_state=20_000 + rep)
+                m = EnAInem(n_components=rank, robust=True, random_state=20_000 + rep, **CHECK)
                 try:
                     out = m.fit_transform(Xc)
                 except DivergedFitError:

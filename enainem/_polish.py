@@ -89,9 +89,10 @@ _MAX_MASKED = 0.5
 _DIVERGENCE_FACTOR = 10.0
 _DIVERGENCE_RETRIES = 8
 
-# Tensors are fitted on all but this share of the observed entries, and the
-# fit is refused when its relative error on the hidden ones exceeds the cut on
-# each of this many random draws of hidden entries.
+# With a cut, the fit runs on all but a share of the observed entries (this
+# one unless the caller gives another) and is refused when its relative error
+# on the hidden ones exceeds the cut on each of this many random draws.
+# `_HOLDOUT_CUT` is the cut of the experiments; the estimator has no default.
 _HOLDOUT = 0.10
 _HOLDOUT_CUT = 0.05
 _SPLITS = 2
@@ -135,13 +136,14 @@ def _fit_polished_coordinate_descent(
     verbose: int,
     target_polish_fraction: float = 1e-3,
     target_polish_threshold: float = 0.05,
-    target_polish_tau: float = 1e-2,
+    target_polish_tau: Union[float, None] = None,
     adaptive_tau: bool = True,
     return_mask: bool = False,
     return_weights: bool = False,
     n_restarts: int = 1,
     shuffle: bool = False,
     info: Union[dict, None] = None,
+    refit_init: str = "nndsvd",
 ) -> Tuple[list[NDArray], int, float, float]:
     """Outlier-resistant fast-HALS.
 
@@ -210,11 +212,14 @@ def _fit_polished_coordinate_descent(
     n_components = B[0].shape[1]
     rng = check_random_state(random_state)
 
-    # Stage 1 is a detector and must not start from an SVD of the data it is
-    # meant to screen: the caller's B comes from the estimator's `init`, whose
-    # default is nndsvd of the *corrupted* matrix. Random here, nndsvd for the
-    # refit below, where the flagged entries are already masked out. Modes the
-    # caller holds fixed are left alone.
+    # Stage 1 is a detector. An SVD of the data is shaped by the outliers it
+    # is meant to find, so it always starts at random, whatever `init` says.
+    # The second stage, on the data without the flagged entries, starts as
+    # `refit_init` (the estimator's `init`) asks. Modes the caller holds fixed
+    # are left alone.
+    if target_polish_tau is None:           # see EnAInem.target_polish_tau
+        target_polish_tau = 0.1 if X.ndim == 2 else 0.01
+    B_caller = B
     B = [
         rng.random_sample(b.shape).astype(b.dtype) + 0.1 if upd else b
         for b, upd in zip(B, update)
@@ -341,9 +346,13 @@ def _fit_polished_coordinate_descent(
     planned = max(1, n_restarts)
     extra, start, least_peak = 0, 0, np.inf
     while start < planned:
-        if start == 0:
-            cold = _initialize_ntf(masked, n_components, None, "nndsvd", False,
-                                   random_state)
+        if start == 0 and refit_init == "custom":
+            cold = [b.copy() for b in B_caller]
+        elif start == 0:
+            cold = _initialize_ntf(masked, n_components, None, refit_init,
+                                   False, random_state)
+            cold = [c if upd else b.copy()
+                    for c, b, upd in zip(cold, B_stage1, update)]
         else:
             cold = [
                 rng_restart.random_sample(b.shape).astype(b.dtype) + 0.1
@@ -403,14 +412,14 @@ def _fit_polished_coordinate_descent(
 
 def _fit_verified_polished(X, B, update, l1_reg, l2_reg, tol, max_iter,
                            random_state, verbose, info=None, holdout=_HOLDOUT,
-                           refuse=True, **settings):
+                           cut=None, **settings):
     """The robust fit, checked on entries hidden before anything else.
 
     A share of the observed entries is hidden, the robust fit runs on the
     rest, and it is judged on the hidden entries the detector's own rule does
-    not flag. An accepted fit is then refitted on everything, warm. With
-    ``refuse``, a fit that fails is tried once more on a new draw of hidden
-    entries before it is refused; without, the error is only reported.
+    not flag. An accepted fit is then refitted on everything, warm. With a
+    ``cut``, a fit whose error exceeds it is tried once more on a new draw of
+    hidden entries before it is refused; without, the error is only reported.
     Returns what ``_fit_polished_coordinate_descent`` does with
     ``return_mask``.
     """
@@ -419,6 +428,7 @@ def _fit_verified_polished(X, B, update, l1_reg, l2_reg, tol, max_iter,
     observed = ~np.isnan(X)
     rng = check_random_state(random_state)
     info = {} if info is None else info
+    refuse = cut is not None
     splits = _SPLITS if refuse else 1
     failure = None
     for _ in range(splits):
@@ -436,16 +446,16 @@ def _fit_verified_polished(X, B, update, l1_reg, l2_reg, tol, max_iter,
         if verbose >= 1:
             print(f"hold-out: relative error {error:.3g} on {n_judged} "
                   "hidden entries")
-        if error <= _HOLDOUT_CUT or not refuse:
+        if not refuse or error <= cut:
             failure = None
             break
         failure = UnverifiedFitError(
             f"The fit explains the entries it was given but not the "
             f"{n_judged} hidden from it: relative error {error:.3g} on "
-            f"those, above {_HOLDOUT_CUT}, on {splits} random draws of "
-            "hidden entries. No solution is returned. This happens mostly "
-            "on sparse tensors; a lower rank or a different random_state "
-            "may help."
+            f"those, above holdout_cut={cut:g}, on {splits} random draws of "
+            "hidden entries. No solution is returned. A lower rank or a "
+            "different random_state may help; on data a sound fit does not "
+            "reproduce this closely, raise holdout_cut."
         )
         failure.keep = keep
     if failure is not None:

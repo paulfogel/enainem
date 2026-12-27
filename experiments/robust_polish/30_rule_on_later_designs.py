@@ -29,6 +29,7 @@ which = sys.argv[2] if len(sys.argv) > 2 else "A"
 NREP = int(sys.argv[3]) if len(sys.argv) > 3 else 10
 P = DESIGNS[which]
 Z = np.zeros(3)
+START = 0.01        # the default first rung for an array of three modes
 
 
 def make(rep, rank, sparse):
@@ -92,7 +93,7 @@ for sparse in (False, True):
                     taus.append(round(float(tau), 4))
                 out[adaptive] = (caught, false, taus)
             if kind == "none":
-                moved_clean += sum(tau > 0.01 for tau in out[True][2])
+                moved_clean += sum(tau > START for tau in out[True][2])
             cell = f"{'sparse' if sparse else 'dense ':6s} {kind:9s} r{rank:<2d}"
             parts = []
             for adaptive in (False, True):
@@ -101,5 +102,5 @@ for sparse in (False, True):
                     parts.append(f"{sum(c == 0 for c in caught):5d} {100 * min(caught):9.0f}% {max(false):12d}")
                 else:
                     parts.append(f"{'-':>5s} {'-':>10s} {max(false):12d}")
-            print(f"{cell}   | {parts[0]}         | {parts[1]}       {sorted(set(out[True][2]))}; moved in {sum(tau > 0.01 for tau in out[True][2])}", flush=True)
+            print(f"{cell}   | {parts[0]}         | {parts[1]}       {sorted(set(out[True][2]))}; moved in {sum(tau > START for tau in out[True][2])}", flush=True)
 print(f"fits without outliers where the rule left its first rung: {moved_clean} of {4 * NREP}")

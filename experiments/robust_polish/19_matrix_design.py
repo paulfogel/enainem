@@ -15,7 +15,7 @@ def cell(label, sparse, kind, rank=3, mag=12.0, n_cols=3, dims=(120, 25)):
             X = generate(rep, rank, sparse, dims); Xc, bad = corrupt(X, rep, kind, mag, n_cols)
             m, fitted = robust_fit(Xc, rank, rep, adaptive_tau=adapt)
             if fitted is None: refused += 1; continue
-            errs.append(nrmse(X, fitted, ~bad)); flagged.append(int((m.outliers_ & ~bad).sum())); moved += m.tau_ != 1e-2
+            errs.append(nrmse(X, fitted, ~bad)); flagged.append(int((m.outliers_ & ~bad).sum())); moved += m.tau_ != 0.1          # the default first rung for a matrix
             if kind != "none":
                 c = (m.outliers_ & bad).sum() / bad.sum(); caught.append(c); blind += c == 0
         mc = f"{100*min(caught):5.1f}%" if caught else "   -  "

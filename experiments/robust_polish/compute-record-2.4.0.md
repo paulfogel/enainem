@@ -313,3 +313,39 @@ sparse slice     r4    |     0       100%            0         |     0       100
 sparse slice     r8    |     0       100%            0         |     0       100%            0       [0.01]; moved in 0
 fits without outliers where the rule left its first rung: 3 of 40
 ```
+
+## 31_clean_arrays.py, arguments: O 20
+
+```
+design O: {'dims': (40, 25, 12), 'ranks': (3, 15), 'dist': 'exponential', 'zero_frac': 0.7, 'noise': 0.02}, 20 replicates, no outliers
+cell         | refused  trimmed |  NRMSE ordinary   NRMSE robust   |  truth ordinary  truth robust |    agree     | closer same worse | ord. poor | random
+dense  r3    |     0+0      457 | 0.005 / 0.006  0.008 / 0.009 |   1.00 / 1.00    1.00 / 1.00  | 1.00 / 1.00  |     0    20     0 | 0 (0)     | 0
+dense  r15   |     0+0      588 | 0.009 / 0.010  0.009 / 0.010 |   1.00 / 1.00    1.00 / 1.00  | 1.00 / 1.00  |     0    20     0 | 0 (0)     | 1
+sparse r3    |     0+6       93 | 0.004 / 0.606  0.009 / 0.013 |   1.00 / 0.00    1.00 / 1.00  | 1.00 / 0.00  |     5     9     0 | 5 (5)     | 9
+sparse r15   |     0+7      130 | 0.012 / 0.101  0.019 / 0.096 |   0.01 / 0.00    0.00 / 0.00  | 0.00 / 0.00  |     1     8     4 | 15 (1)     | 20
+refused 13 of 80 (run-away + failed check); of 67 accepted: closer 6, same 57, worse 4; ordinary fit poor in 20, of which the robust fit recovered 6
+```
+
+## 31_clean_arrays.py, arguments: A 20
+
+```
+design A: {'dims': (60, 30, 20), 'ranks': (3, 10), 'dist': 'exponential', 'zero_frac': 0.7, 'noise': 0.02}, 20 replicates, no outliers
+cell         | refused  trimmed |  NRMSE ordinary   NRMSE robust   |  truth ordinary  truth robust |    agree     | closer same worse | ord. poor | random
+dense  r3    |     0+0     1305 | 0.005 / 0.006  0.008 / 0.009 |   1.00 / 1.00    1.00 / 1.00  | 1.00 / 1.00  |     0    20     0 | 0 (0)     | 0
+dense  r10   |     0+0     1614 | 0.007 / 0.008  0.008 / 0.009 |   1.00 / 1.00    1.00 / 1.00  | 1.00 / 1.00  |     0    20     0 | 0 (0)     | 0
+sparse r3    |     0+6      224 | 0.003 / 0.496  0.009 / 0.013 |   1.00 / 0.00    1.00 / 1.00  | 1.00 / 0.00  |     3    11     0 | 4 (3)     | 9
+sparse r10   |     0+9      288 | 0.003 / 0.098  0.008 / 0.015 |   1.00 / 0.00    1.00 / 1.00  | 1.00 / 0.00  |     1    10     0 | 3 (1)     | 13
+refused 15 of 80 (run-away + failed check); of 65 accepted: closer 4, same 61, worse 0; ordinary fit poor in 7, of which the robust fit recovered 4
+```
+
+## 31_clean_arrays.py, arguments: B 20
+
+```
+design B: {'dims': (25, 40, 15), 'ranks': (4, 8), 'dist': 'gamma', 'zero_frac': 0.5, 'noise': 0.05}, 20 replicates, no outliers
+cell         | refused  trimmed |  NRMSE ordinary   NRMSE robust   |  truth ordinary  truth robust |    agree     | closer same worse | ord. poor | random
+dense  r4    |     0+0      753 | 0.021 / 0.024  0.023 / 0.025 |   1.00 / 1.00    1.00 / 1.00  | 1.00 / 1.00  |     0    20     0 | 0 (0)     | 0
+dense  r8    |     0+0      766 | 0.028 / 0.032  0.028 / 0.033 |   1.00 / 1.00    1.00 / 1.00  | 1.00 / 1.00  |     0    20     0 | 0 (0)     | 0
+sparse r4    |     0+0      300 | 0.011 / 0.415  0.018 / 0.026 |   1.00 / 0.00    1.00 / 1.00  | 1.00 / 0.00  |     1    19     0 | 1 (1)     | 0
+sparse r8    |     0+0      436 | 0.012 / 0.185  0.016 / 0.019 |   1.00 / 0.00    1.00 / 1.00  | 1.00 / 0.00  |     2    18     0 | 2 (2)     | 5
+refused 0 of 80 (run-away + failed check); of 80 accepted: closer 3, same 77, worse 0; ordinary fit poor in 3, of which the robust fit recovered 3
+```

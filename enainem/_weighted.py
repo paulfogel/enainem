@@ -44,11 +44,23 @@ so every component's is accumulated in one pass before the component loop. And
 component rather than recomputed: only column r moved, so bh += delta[rows] *
 h[cols], which is O(nnz) rather than O(nnz * k).
 
-`residual`, used when much is missing. The masked residual R is carried
+`residual`, the exact form for when much is missing; since 2.5.0 the default
+there is the fill-in solver below, and this form is reached only with
+`FILLED_MIN_MISSING` raised. The masked residual R is carried
 explicitly and corrected by a rank-1 update after each component,
 R -= M * outer(delta, h). That costs O(N) per component whatever the mask
 contains, so it overtakes the sparse form once the corrections above stop
 being sparse. Measured near 15% missing on a 4894 x 111 problem at rank 10.
+
+Filling in, when much is missing
+--------------------------------
+For a matrix, above `FILLED_MIN_MISSING`, the same loss is minimized another
+way: the missing
+entries are set to the current fit, a few ordinary sweeps are run on the
+filled array, and the two steps alternate (`_fit_filled_coordinate_descent`).
+A filled entry has zero residual, so it adds nothing to the loss and each
+step lowers the loss over the observed entries. The values filled in are the
+model's own and are discarded at the end; nothing is imputed from outside.
 
 Relation to the published algorithm
 -----------------------------------
@@ -77,6 +89,17 @@ from sklearn.utils.validation import check_random_state
 # 4894 x 111 problem at rank 10; the crossover is flat, so the exact value
 # matters little.
 SPARSE_MAX_MISSING = 0.15
+
+# Above this fraction of missing entries a matrix is fitted by filling them in
+# (`_fit_filled_coordinate_descent`): ordinary compiled sweeps on the matrix
+# with its missing entries set to the current fit. Same loss, same solutions
+# to about 3 decimals, and some 20 times faster than the `residual` form on a
+# 1110 x 400 problem at rank 40 with 17% missing. Matrices only: on arrays of
+# three modes or more it reaches the same solution but needed 265 to over
+# 2,000 sweeps where the exact form is given 200, and gave wrong factors when
+# cut short (DECISIONS.md). Set it to 1 to keep the exact forms at any
+# fraction.
+FILLED_MIN_MISSING = 0.15
 
 # A denominator below this fraction of the unmasked one counts as zero.
 _DEAD = 1e-10
@@ -180,6 +203,11 @@ def _fit_weighted_coordinate_descent(
                 "keep their initial values.",
                 UserWarning,
             )
+
+    if n_dims == 2 and n_missing > FILLED_MIN_MISSING * X.size:
+        return _fit_filled_coordinate_descent(
+            X, B, update, l1_reg, l2_reg, tol, max_iter, random_state, verbose,
+            shuffle=shuffle)
 
     norm_X = max(np.linalg.norm(X0), EPSILON)
     violation_init = None
@@ -290,3 +318,55 @@ def _fit_weighted_coordinate_descent(
 
     relative_error = np.linalg.norm(M * (X0 - _generate_tensor(B))) / norm_X
     return (B, n_iter, scaled_violation, relative_error)
+
+
+def _fit_filled_coordinate_descent(
+    X: NDArray,
+    B: list[NDArray],
+    update: list[bool],
+    l1_reg: NDArray,
+    l2_reg: NDArray,
+    tol: float,
+    max_iter: int,
+    random_state: Union[int, None],
+    verbose: int,
+    shuffle: bool = False,
+    sweeps: int = 5,
+) -> Tuple[list[NDArray], int, float, float]:
+    """Fast-HALS on the observed entries of `X`, by filling the others in.
+
+    The missing entries are set to the current fit, a few ordinary fast-HALS
+    sweeps are run on the filled array, and the two steps alternate. Each
+    step lowers the loss over the observed entries, the same loss as
+    `_fit_weighted_coordinate_descent`, at the cost of an ordinary sweep
+    whatever the number of missing entries. It stops when that loss falls by
+    less than `tol`, relatively, between two fills.
+
+    Signature and return value match `_fit_weighted_coordinate_descent`;
+    `scaled_violation` is the last relative fall of the loss.
+    """
+    from ._hals import _fit_coordinate_descent
+
+    observed = ~np.isnan(X)
+    filled = np.where(observed, X, np.nanmean(X))
+    scale = max(np.linalg.norm(X[observed]), EPSILON)
+    previous, change, n_iter = None, np.inf, 0
+    while n_iter < max_iter:
+        step = min(sweeps, max_iter - n_iter)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            B = _fit_coordinate_descent(
+                filled, B, update, l1_reg, l2_reg, 0.0, step, random_state,
+                0, shuffle=shuffle)[0]
+        n_iter += step
+        fitted = _generate_tensor(B)
+        loss = np.linalg.norm(X[observed] - fitted[observed]) / scale
+        np.copyto(filled, fitted, where=~observed)
+        if previous is not None:
+            change = (previous - loss) / max(previous, EPSILON)
+            if verbose == 2:
+                print(f"#{n_iter} relative fall of the loss: {change}")
+            if 0 <= change <= tol:
+                break
+        previous = loss
+    return (B, n_iter, change, loss)

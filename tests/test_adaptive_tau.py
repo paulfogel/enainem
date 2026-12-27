@@ -95,14 +95,17 @@ def test_adaptive_finds_what_the_fixed_threshold_misses():
     for rep in range(8):
         X = _data(rep, sparse=True)
         Xc, bad = _column_corrupt(X, rep)
+        # Both from 0.01, below the default: columns filling 12% of the
+        # entries are caught at the default of 0.1 without the rule.
         m = EnAInem(n_components=3, robust=True, adaptive_tau=False,
-                    random_state=20_000 + rep)
+                    target_polish_tau=1e-2, random_state=20_000 + rep)
         try:
             m.fit_transform(Xc)
             missed_fixed += (m.outliers_ & bad).sum() == 0
         except DivergedFitError:
             pass
-        m = EnAInem(n_components=3, robust=True, random_state=20_000 + rep)
+        m = EnAInem(n_components=3, robust=True, target_polish_tau=1e-2,
+                    random_state=20_000 + rep)
         out = m.fit_transform(Xc)
         assert (m.outliers_ & bad).sum() == bad.sum(), "a planted entry was kept"
         assert not (m.outliers_ & ~bad).any(), "an honest entry was flagged"
@@ -122,7 +125,7 @@ def test_adaptive_does_not_move_on_clean_data(sparse):
                         random_state=20_000 + rep)
             m.fit_transform(X)
             masks.append(m.outliers_)
-            assert m.tau_ == 1e-2
+            assert m.tau_ == 0.1
         assert np.array_equal(masks[0], masks[1])
 
 
@@ -132,7 +135,7 @@ def test_adaptive_does_not_move_when_a_mode_is_short(dims, rank):
         X = _data(rep, sparse=False, rank=rank, dims=dims)
         m = EnAInem(n_components=rank, robust=True, random_state=20_000 + rep)
         m.fit_transform(X)
-        assert m.tau_ == 1e-2
+        assert m.tau_ == 0.1
 
 
 def test_tau_reports_the_threshold_used():
@@ -193,7 +196,7 @@ def test_refuses_when_every_refit_diverges(monkeypatch, kinds):
         m.fit_transform(X)
     assert len(calls) == 1 + polish._DIVERGENCE_RETRIES
     # The mask is reported even though no factors are.
-    assert m.outliers_.shape == X.shape and m.tau_ == 1e-2
+    assert m.outliers_.shape == X.shape and m.tau_ == 0.1
 
 
 @pytest.mark.parametrize("kinds", [[500.0, "ok"], ["nan", "ok"], ["nan", 500.0, "ok"]])
@@ -213,3 +216,20 @@ def test_a_diverged_refit_never_beats_a_sound_one(monkeypatch):
                   n_restarts=4).fit_transform(X)
     fitted = out["B"][0] @ out["B"][1].T
     assert len(calls) == 4 and fitted.max() <= 10.0 * X.max()
+
+
+def test_default_threshold_depends_on_the_number_of_modes():
+    rng = np.random.default_rng(0)
+    matrix = rng.random((30, 12)) @ rng.random((12, 12)) + 0.1
+    tensor = np.einsum("ir,jr,kr->ijk", rng.random((12, 2)), rng.random((10, 2)), rng.random((8, 2))) + 0.01
+    m = EnAInem(n_components=2, robust=True, adaptive_tau=False, random_state=0)
+    m.fit_transform(matrix)
+    assert m.tau_ == 0.1
+    try:
+        m.fit_transform(tensor)
+    except Exception:
+        pass
+    assert m.tau_ == 0.01
+    m = EnAInem(n_components=2, robust=True, adaptive_tau=False, target_polish_tau=0.05, random_state=0)
+    m.fit_transform(matrix)
+    assert m.tau_ == 0.05

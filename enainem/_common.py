@@ -30,7 +30,7 @@ class DivergedFitError(RuntimeError):
 
 
 class UnverifiedFitError(RuntimeError):
-    """A robust tensor fit failed its check on held-out entries."""
+    """A fit failed its check on held-out entries (``holdout_cut``)."""
 
 
 def custom_showwarning(message, category, filename, lineno, file=None, line=None):
@@ -54,8 +54,10 @@ def _generate_tensor(
         the shape of the data the factors were fitted to.
     """
     X_shape = [B[dim].shape[0] for dim in range(len(B))]
-    result = reduce(khatri_rao, B)
-    return np.sum(result, axis=1).reshape(X_shape)
+    # All modes but the last in one Khatri-Rao product, then a single matrix
+    # product with the last: for a matrix this is B[0] @ B[1].T.
+    head = B[0] if len(B) == 2 else reduce(khatri_rao, B[:-1])
+    return (head @ B[-1].T).reshape(X_shape)
 
 
 def _scale_anchor(l1_reg, l2_reg, update) -> Tuple:

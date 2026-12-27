@@ -9,7 +9,7 @@ corrupted:
 
     40 entries corrupted at 12 x max     plain 5.0664   robust 0.0064
     3 whole columns corrupted            plain 0.8507   robust 0.0063
-    nothing corrupted                    plain 0.0062   robust 0.0073
+    nothing corrupted                    plain 0.0062   robust 0.0086
 
 In both corruption cases the mask contains exactly the corrupted entries: every
 outlier flagged, no clean entry flagged.
@@ -57,7 +57,8 @@ def _fit(X, robust=False, seed=7, max_iter=200, mask=False):
         if not robust:
             out = _fit_coordinate_descent(*args)
         else:
-            out = _fit_polished_coordinate_descent(*args, return_mask=mask)
+            out = _fit_polished_coordinate_descent(      # a matrix: 0.1
+                *args, return_mask=mask, target_polish_tau=0.1)
     fitted = np.einsum("ik,jk->ij", *[np.asarray(b) for b in out[0]])
     return (fitted, out[4]) if mask else fitted
 
@@ -132,8 +133,9 @@ class TestCleanData(unittest.TestCase):
 
     The scale is ``nanmean(E^2)``, which outliers inflate; with no outliers it
     collapses to the fit residual and the threshold starts condemning honest
-    data. This is why ``target_polish_tau`` is 1e-2 and not 0.5 -- at 0.5 the
-    mask trims some 400 of 3,000 entries here and costs a factor of two.
+    data. At the default ``target_polish_tau`` of 0.1 the cost here is a
+    factor of 1.4; at 0.5 the mask trims some 400 of 3,000 entries and costs
+    a factor of two.
     """
 
     @classmethod
@@ -144,8 +146,8 @@ class TestCleanData(unittest.TestCase):
 
     def test_cost_on_clean_data_is_modest(self):
         got = _nrmse(self.X, _fit(self.X, robust=True), self.everywhere)
-        self.assertAlmostEqual(got, 0.0073, places=3)
-        self.assertLess(got, 1.3 * self.plain)
+        self.assertAlmostEqual(got, 0.0086, places=3)
+        self.assertLess(got, 1.5 * self.plain)
 
     def test_a_high_threshold_would_trim_far_more(self):
         rng = np.random.default_rng(7)
@@ -257,7 +259,7 @@ class TestEstimatorAndGuards(unittest.TestCase):
         self.assertAlmostEqual(robust["relative_error"],
                                plain["relative_error"], places=10)
 
-    def test_tensors_are_fitted_and_checked_on_the_public_path(self):
+    def test_tensors_are_fitted_and_checked_on_request(self):
         rng = np.random.default_rng(4)
         F = [rng.exponential(size=(n, RANK)) for n in (40, 15, 8)]
         T = np.einsum("ik,jk,lk->ijl", *F)
@@ -266,7 +268,8 @@ class TestEstimatorAndGuards(unittest.TestCase):
         bad[:, :, 2] = True                     # one slice corrupted
         Tc = T.copy()
         Tc[bad] = 12 * T.max()
-        m = EnAInem(n_components=RANK, robust=True, random_state=0)
+        m = EnAInem(n_components=RANK, robust=True, random_state=0,
+                    holdout=True, holdout_cut=0.05)
         out = m.fit_transform(Tc)
         fitted = m.generate_tensor(out["B"])
         nrmse = np.sqrt(((T - fitted)[~bad] ** 2).mean()) / T[~bad].std()
@@ -279,23 +282,20 @@ class TestEstimatorAndGuards(unittest.TestCase):
         from enainem import UnverifiedFitError
         rng = np.random.default_rng(4)
         T = np.einsum("ik,jk,lk->ijl", *[rng.exponential(size=(n, RANK)) for n in (40, 15, 8)])
-        m = EnAInem(n_components=RANK, robust=True, random_state=0)
-        cut = polish._HOLDOUT_CUT
-        polish._HOLDOUT_CUT = -1.0              # nothing can pass
-        try:
-            with self.assertRaises(UnverifiedFitError):
-                m.fit_transform(T)
-        finally:
-            polish._HOLDOUT_CUT = cut
+        m = EnAInem(n_components=RANK, robust=True, random_state=0,
+                    holdout=True, holdout_cut=1e-9)     # nothing can pass
+        with self.assertRaises(UnverifiedFitError):
+            m.fit_transform(T)
         self.assertEqual(m.outliers_.shape, T.shape)
         self.assertGreaterEqual(m.holdout_error_, 0.0)
 
-    def test_matrices_are_not_held_out(self):
+    def test_nothing_is_held_out_unless_asked(self):
         rng = np.random.default_rng(4)
-        X = rng.exponential(size=(40, RANK)) @ rng.exponential(size=(15, RANK)).T
-        m = EnAInem(n_components=RANK, robust=True, random_state=0)
-        m.fit_transform(X)
-        self.assertIsNone(m.holdout_error_)
+        factors = [rng.exponential(size=(n, RANK)) for n in (40, 15, 8)]
+        for X in (factors[0] @ factors[1].T, np.einsum("ik,jk,lk->ijl", *factors)):
+            m = EnAInem(n_components=RANK, robust=True, random_state=0)
+            m.fit_transform(X)
+            self.assertIsNone(m.holdout_error_)
 
     def test_tensors_still_run_on_the_private_path(self):
         rng = np.random.default_rng(4)

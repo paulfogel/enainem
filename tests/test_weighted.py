@@ -122,6 +122,8 @@ class TestFormulationsAgree(unittest.TestCase):
         rng = np.random.default_rng(13)
         X[rng.random(X.shape) < 0.10] = np.nan
         original = _weighted.SPARSE_MAX_MISSING
+        filled = _weighted.FILLED_MIN_MISSING
+        _weighted.FILLED_MIN_MISSING = 1.0            # exact forms only
         try:
             _weighted.SPARSE_MAX_MISSING = 1.0        # force the sparse form
             sparse = _fit(X, 3)["relative_error"]
@@ -129,6 +131,7 @@ class TestFormulationsAgree(unittest.TestCase):
             residual = _fit(X, 3)["relative_error"]
         finally:
             _weighted.SPARSE_MAX_MISSING = original
+            _weighted.FILLED_MIN_MISSING = filled
         self.assertAlmostEqual(sparse, residual, places=10)
 
 
@@ -301,3 +304,23 @@ class TestResultNames(unittest.TestCase):
         # scikit-learn's convention: a trailing underscore means fitted.
         model = EnAInem(n_components=3)
         self.assertFalse(hasattr(model, "metascores_"))
+
+
+class TestFilledSolver(unittest.TestCase):
+    """Above FILLED_MIN_MISSING the fit is made by filling the missing entries."""
+
+    def test_filled_and_exact_agree_when_much_is_missing(self):
+        X, _ = _build((100, 30), 3)
+        rng = np.random.default_rng(17)
+        held = rng.random(X.shape) < 0.30
+        Xn = X.copy()
+        Xn[held] = np.nan
+        filled = _reconstruct(_fit(Xn, 3)["B"])                 # default: filled
+        original = _weighted.FILLED_MIN_MISSING
+        _weighted.FILLED_MIN_MISSING = 1.0
+        try:
+            exact = _reconstruct(_fit(Xn, 3)["B"])
+        finally:
+            _weighted.FILLED_MIN_MISSING = original
+        self.assertLess(_nrmse(X, filled, held), 0.05)
+        self.assertLess(abs(_nrmse(X, filled, held) - _nrmse(X, exact, held)), 5e-3)
