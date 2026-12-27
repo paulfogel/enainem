@@ -312,6 +312,7 @@ Sparse / column $20\times$       & \ \ 8 & 0.4642 & \ \ 0 & 0.0050 & & 100\% & 0
 
 
 \section{Refreshing the polished target}
+\label{sup:refresh}
 
 Recomputing the polished target at every iteration would require the full residual at every iteration, which is the cost that the method avoids. The target is therefore recomputed only when a regularly spaced sample of its entries has changed appreciably, the spacing being such that a small fixed share of the entries is examined. Between two refreshes the target is fixed, and fast-HALS decreases the criterion (10) of the main text monotonically.
 
@@ -408,6 +409,120 @@ Random               & 0.1354 & 0.688 & 0.823 & 0.1308 & 0.671 & 0.807 & 0.1230 
 \paragraph{Time of the second stage.} With 17\% of the entries masked, the second stage uses the form of Section 3.3 of the main text that fills in the masked entries, and takes 1.3 of the 2.2 seconds. On a generated $1110 \times 400$ matrix of rank 40 with 16\% of its entries masked, one sweep of that form takes 4.3 milliseconds, filling included, against 112 for a sweep that carries the masked residual, a ratio of 26.
 
 
+\section{The polished target against a blend with the current fit}
+\label{sup:blend}
+
+The first stage fits the factorization to a blend of each entry with a filler, in the proportions $G_{ij}$ and $1 - G_{ij}$. In the polished target (9) of the main text, the filler is a central value of the data. In the expectation-maximization scheme of \citet{Srebro2003} for weighted low-rank approximation, it is the current fitted value of the entry. That scheme takes its weights as known in advance, which they cannot be when the positions of the outliers are unknown. To compare the two fillers on contaminated data, we therefore gave it the weights (8) of the main text, estimated from the residuals as in the first stage. Three first stages are compared. The first is that of the Target Polish. The second replaces the central value by the current fit and refreshes the target by the rule of Section~\ref{sup:refresh}. The third replaces it likewise and refreshes the target at every sweep, which is the expectation-maximization scheme with estimated weights. The scale of the weights, the threshold and its rule, and the second stage are those of the estimator in the three cases, so that only the filler and the refreshing of the target differ. Script \texttt{35} runs the first stage of the package with these two elements replaced; the package itself is unchanged.
+
+The data are $120 \times 25$ matrices generated and fitted at rank 3 or 15, with scattered outliers, 3 filled columns or no outliers, and $40 \times 25 \times 12$ arrays generated and fitted at rank 3, with scattered outliers or 120 filled fibers. Each is dense or sparse, with 10 replicates, and the outliers are at 12 times the largest clean value, as in Section 4 of the main text. Tables~\ref{sup:tab-blend} and~\ref{sup:tab-blend-array} give the share of the injected entries that are set aside, the reconstruction error of the factors of the first stage, and that of the fit returned after the second stage.
+
+\begin{table}[htbp]
+\centering
+\caption{The central value against the current fit as filler of the blended target, on $120 \times 25$ matrices. Detected: share of the injected entries set aside, smallest and median over 10 replicates. All: replicates in which every injected entry is set aside. Errors: median NRMSE on the clean entries, for the factors of the first stage and for the fit returned after the second stage (over the fits that were not refused). Refused: fits refused because every second-stage fit diverged.}
+\label{sup:tab-blend}
+\small
+\begin{tabular}{lccccc}
+\toprule
+First stage & Detected & All & First-stage error & Final error & Refused \\
+\midrule
+\addlinespace
+\multicolumn{6}{l}{\emph{Matrix, rank 3, dense, scattered outliers}} \\
+\quad Central value & 100\% / 100\% & 10 & 0.0805 & 0.0061 & 0 \\
+\quad Current fit & 100\% / 100\% & 10 & 0.0354 & 0.0061 & 0 \\
+\quad Current fit, every sweep & 100\% / 100\% & 10 & 0.0061 & 0.0061 & 0 \\
+\addlinespace
+\multicolumn{6}{l}{\emph{Matrix, rank 3, sparse, scattered outliers}} \\
+\quad Central value & 100\% / 100\% & 10 & 0.0958 & 0.0038 & 0 \\
+\quad Current fit & 100\% / 100\% & 10 & 0.0257 & 0.0038 & 0 \\
+\quad Current fit, every sweep & 100\% / 100\% & 10 & 0.0038 & 0.0038 & 0 \\
+\addlinespace
+\multicolumn{6}{l}{\emph{Matrix, rank 3, dense, 3 filled columns}} \\
+\quad Central value & 100\% / 100\% & 10 & 0.2800 & 0.0060 & 0 \\
+\quad Current fit & 100\% / 100\% & 10 & 0.3977 & 0.0060 & 0 \\
+\quad Current fit, every sweep & 69\% / 75\% & 0 & 0.4794 & 0.1588 & 0 \\
+\addlinespace
+\multicolumn{6}{l}{\emph{Matrix, rank 3, sparse, 3 filled columns}} \\
+\quad Central value & 100\% / 100\% & 10 & 0.4134 & 0.0039 & 0 \\
+\quad Current fit & 56\% / 69\% & 0 & 0.9211 & 0.3939 & 0 \\
+\quad Current fit, every sweep & 38\% / 44\% & 0 & 0.8946 & 0.3399 & 0 \\
+\addlinespace
+\multicolumn{6}{l}{\emph{Matrix, rank 3, dense, no outliers}} \\
+\quad Central value & -- & -- & 0.8140 & 0.0088 & 0 \\
+\quad Current fit & -- & -- & 0.5725 & 0.0094 & 0 \\
+\quad Current fit, every sweep & -- & -- & 0.2283 & 0.0080 & 0 \\
+\addlinespace
+\multicolumn{6}{l}{\emph{Matrix, rank 3, sparse, no outliers}} \\
+\quad Central value & -- & -- & 0.8673 & 0.0147 & 0 \\
+\quad Current fit & -- & -- & 0.6858 & 0.0182 & 0 \\
+\quad Current fit, every sweep & -- & -- & 0.3251 & 0.0320 & 0 \\
+\addlinespace
+\multicolumn{6}{l}{\emph{Matrix, rank 15, dense, scattered outliers}} \\
+\quad Central value & 100\% / 100\% & 10 & 0.1197 & 0.0138 & 0 \\
+\quad Current fit & 100\% / 100\% & 10 & 0.0507 & 0.0138 & 0 \\
+\quad Current fit, every sweep & 100\% / 100\% & 10 & 0.0260 & 0.0138 & 0 \\
+\addlinespace
+\multicolumn{6}{l}{\emph{Matrix, rank 15, sparse, scattered outliers}} \\
+\quad Central value & 100\% / 100\% & 10 & 0.1418 & 0.0335 & 0 \\
+\quad Current fit & 100\% / 100\% & 10 & 0.0800 & 0.0335 & 0 \\
+\quad Current fit, every sweep & 100\% / 100\% & 10 & 0.0593 & 0.0335 & 0 \\
+\addlinespace
+\multicolumn{6}{l}{\emph{Matrix, rank 15, dense, 3 filled columns}} \\
+\quad Central value & 100\% / 100\% & 10 & 0.2272 & 0.0184 & 0 \\
+\quad Current fit & 100\% / 100\% & 10 & 0.2454 & 0.0184 & 0 \\
+\quad Current fit, every sweep & 68\% / 74\% & 0 & 0.2974 & 0.0526 & 0 \\
+\addlinespace
+\multicolumn{6}{l}{\emph{Matrix, rank 15, sparse, 3 filled columns}} \\
+\quad Central value & 100\% / 100\% & 10 & 0.4396 & 0.0381 & 0 \\
+\quad Current fit & 72\% / 100\% & 9 & 0.5160 & 0.0352 & 1 \\
+\quad Current fit, every sweep & 53\% / 58\% & 0 & 0.5212 & -- & 10 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{The same as Table~\ref{sup:tab-blend}, on $40 \times 25 \times 12$ arrays.}
+\label{sup:tab-blend-array}
+\small
+\begin{tabular}{lccccc}
+\toprule
+First stage & Detected & All & First-stage error & Final error & Refused \\
+\midrule
+\addlinespace
+\multicolumn{6}{l}{\emph{Array, rank 3, dense, scattered outliers}} \\
+\quad Central value & 100\% / 100\% & 10 & 0.0663 & 0.0052 & 0 \\
+\quad Current fit & 100\% / 100\% & 10 & 0.0094 & 0.0052 & 0 \\
+\quad Current fit, every sweep & 100\% / 100\% & 10 & 0.0053 & 0.0052 & 0 \\
+\addlinespace
+\multicolumn{6}{l}{\emph{Array, rank 3, sparse, scattered outliers}} \\
+\quad Central value & 100\% / 100\% & 10 & 0.4363 & 0.0035 & 0 \\
+\quad Current fit & 100\% / 100\% & 10 & 0.4306 & 0.0035 & 0 \\
+\quad Current fit, every sweep & 100\% / 100\% & 10 & 0.4275 & 0.0035 & 0 \\
+\addlinespace
+\multicolumn{6}{l}{\emph{Array, rank 3, dense, 120 filled fibers}} \\
+\quad Central value & 100\% / 100\% & 10 & 4.0907 & 0.0051 & 0 \\
+\quad Current fit & 99\% / 99.7\% & 2 & 0.5655 & 0.2222 & 1 \\
+\quad Current fit, every sweep & 94\% / 96\% & 0 & 0.5367 & 0.4434 & 0 \\
+\addlinespace
+\multicolumn{6}{l}{\emph{Array, rank 3, sparse, 120 filled fibers}} \\
+\quad Central value & 90\% / 100\% & 7 & 6.6951 & 0.0038 & 0 \\
+\quad Current fit & 78\% / 84\% & 0 & 5.5829 & 3.4116 & 1 \\
+\quad Current fit, every sweep & 78\% / 82\% & 0 & 5.0270 & 2.9181 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Scattered outliers.} The three first stages set aside every injected entry in every replicate, and the fits returned after the second stage are the same. The factors of the first stage differ. Those fitted to the central value are the least accurate. Those of the blend with the current fit refreshed at every sweep are as accurate as the final fit on matrices at rank 3 and on dense arrays, so that this scheme needs no second stage there. At rank 15 and on sparse arrays they are less accurate than the final fit, and the second stage is needed with either filler.
+
+\paragraph{Filled columns and fibers.} The central value sets aside every injected entry in every replicate, except on sparse arrays with filled fibers, where a few escape in 3 of the 10 replicates. The blend with the current fit refreshed at every sweep sets aside all of them in no replicate of any condition, and the fit returned is less accurate, poor or refused. Refreshed by the rule of Section~\ref{sup:refresh}, it does as well as the central value on dense matrices and, but for one fit, on sparse matrices at rank 15; it fails on sparse matrices at rank 3 and on arrays.
+
+\paragraph{Without outliers.} The blend with the current fit sets aside fewer clean entries: a median of 181.5 on dense matrices and 66 on sparse ones, and 52 and 17 when refreshed at every sweep, against 231 and 96.5 for the central value. The errors of the fits returned are of the same order.
+
+\paragraph{Why the current fit fails on filled lines.} A blend with the current fit confirms itself. Once a component is allocated to a filled line, the fitted values on that line are close to the contamination. The blend puts them back into the target, the fit follows the target, the residuals on the line shrink, and its weights rise. With a central value, the down-weighted part of an entry is moved toward the center of the data whatever the fit, so that a filled line cannot be reinforced by the target.
+
+\paragraph{Limits.} There are 10 replicates per condition, on one size of matrix and one size of array. The threshold and its rule were set for the central value, and were not set again for the blend with the current fit.
+
+
 \section{Scripts}
 \label{sup:scripts}
 
@@ -438,6 +553,7 @@ Script & Produces \\
 \texttt{32} & The face images: table and figure (main text, Section 6; Section~\ref{sup:orl}) \\
 \texttt{33} & The start of the second stage by sparsity of the data (Section~\ref{sup:init}) \\
 \texttt{34} & Time and error of the ordinary, Target Polish and weighted fits on data without outliers (Table~\ref{sup:tab-time}) \\
+\texttt{35} & The central value against the current fit as filler of the blended target (Tables~\ref{sup:tab-blend} and~\ref{sup:tab-blend-array}) \\
 \bottomrule
 \end{tabular}
 \end{table}

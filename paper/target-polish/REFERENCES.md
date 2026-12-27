@@ -1,7 +1,7 @@
 # References of the paper and supplement: what each is cited for, and how it was checked
 
-Checked on 27 December 2026. The table covers the 27 works cited in `main.tex`
-and `supplement.tex`. "M" is the main text, "S" the supplement.
+Checked on 27 December 2026; works 28 to 33 were added and checked on 28 December
+2026. The table covers the 33 works cited in `main.tex` and `supplement.tex`. "M" is the main text, "S" the supplement.
 
 How to read the last two columns:
 
@@ -47,6 +47,12 @@ from one of these works should be confirmed in the work itself.
 | 25 | Rousseeuw 1984, J. Am. Stat. Assoc. | 10.1080/01621459.1984.10477105 | M Discussion | Trimmed estimators in robust regression | Summary of full text | Applies. Section 4 defines least trimmed squares, the sum of the smallest squared residuals, next to least median of squares. |
 | 26 | Salmi, Richter and Koivunen 2009, IEEE Trans. Signal Process. | 10.1109/TSP.2009.2027740 | M 3.5; S4 | Sequential unfolding SVD, of which the tensor start is a truncated non-negative variant | Abstract | Applies. An SVD is applied sequentially to the unfolded tensor reshaped from the right singular vectors of the previous mode; the tensor is described as a sum of rank-one terms. |
 | 27 | Batselier, Liu and Wong 2015, SIAM J. Matrix Anal. Appl. | 10.1137/141000658 | M 3.5; S4 | The same construction, as the tensor-train rank-1 SVD | Abstract and a later paper's description | Applies. Decomposes a real tensor into a finite sum of orthonormal rank-one terms through SVDs; a later paper describes the steps as the SVD of an unfolding followed by SVDs of the reshaped right singular vectors. |
+| 28 | Srebro and Jaakkola 2003, Proc. ICML, 720-727 | none (AAAI Press proceedings; pages from the DBLP-based listings) | M 2.2, Discussion; S16 | Weighted low-rank approximation by expectation-maximization: blend of the data with the current fit, then an unweighted approximation; weights known in advance | Summary of full text (authors' copy) | Applies. The target is W x A + (1 - W) x X_t with weights scaled to [0, 1], followed by an unweighted rank-k approximation; weights are inputs (inverse noise variances, or 0/1 for missing entries). A separate section on logistic models recomputes weights from the current iterate; no robust loss is discussed. |
+| 29 | Hastie, Mazumder, Lee and Zadeh 2015, J. Mach. Learn. Res. 16, 3367-3402 | none (JMLR) | M 2.2 | Fast alternating least squares with missing entries: filled-in matrix written as sparse plus low-rank | Summary of full text | Applies. softImpute-ALS fills the missing entries with the current estimate and writes the result as a sparse part on the observed entries plus the low-rank product. |
+| 30 | Yang and Feng 2023, Adv. Comput. Math. 49, 24 | 10.1007/s10444-023-10014-6 | M 2.2 | Robust tensor decomposition by half-quadratic minimization, Cauchy loss | Abstract (arXiv 2005.00998) | Applies. Orthogonal CP model with a Cauchy loss, solved by a half-quadratic alternating direction method of multipliers. |
+| 31 | He and Atia 2023, Proc. UAI, PMLR 216, 860-869 | none (PMLR) | M 2.2 | Robust tensor decomposition by half-quadratic minimization, correntropy loss | Summary of full text | Applies. Tensor-ring decomposition with a correntropy loss; half-quadratic form with a weight tensor re-estimated at every iteration; weighted subproblem solved by scaled steepest descent. |
+| 32 | Rousseeuw and Van den Bossche 2018, Technometrics 60, 135-145 | 10.1080/00401706.2017.1340909 | M 2.2 | Detection of individual deviating cells | Summary of full text (arXiv 1601.07251) | Applies. Each cell is compared with its prediction from correlated columns; flagged cells can be imputed or set to missing. |
+| 33 | Hubert, Rousseeuw and Van den Bossche 2019, Technometrics 61, 459-473 | 10.1080/00401706.2018.1562989 | M 2.2 | Principal component analysis after cellwise detection, with imputation of flagged and missing cells | Summary of full text (arXiv 1806.00954) | Applies. Starts with the detector of work 32, imputes flagged cells and missing values, then fits a PCA that re-imputes them iteratively; also handles rowwise outliers. |
 
 ## References dropped on 27 December 2026
 
