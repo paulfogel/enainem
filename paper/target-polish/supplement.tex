@@ -1,0 +1,384 @@
+\documentclass[10pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{microtype}
+\usepackage{natbib}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\renewcommand{\thesection}{S\arabic{section}}
+\renewcommand{\thetable}{S\arabic{table}}
+\renewcommand{\theequation}{S\arabic{equation}}
+
+\newcommand{\X}{\mathbf{X}}
+\newcommand{\W}{\mathbf{W}}
+\newcommand{\Hm}{\mathbf{H}}
+\newcommand{\M}{\mathbf{M}}
+\newcommand{\B}{\mathbf{B}}
+\newcommand{\kr}{\odot}
+\newcommand{\had}{\circledast}
+
+\title{Supplementary material for\\
+``The Target Polish: a two-stage outlier-resistant\\
+non-negative factorization that preserves fast-HALS''}
+\author{Paul Fogel \and Christophe Geissler \and George Luta}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent This supplement gives the measurements behind the choices stated in the main text and the details of its results. Sections of the main text are referred to by their numbers there. The tables are produced by numbered scripts kept with the source of the package; Section~\ref{sup:scripts} lists them.
+
+
+\section{Initialization of the two stages}
+\label{sup:init}
+
+The two stages need different starts.
+
+\paragraph{First stage.} The first stage always starts from a random non-negative array, whatever start the user asks for. An NNDSVD start is computed from the leading singular vectors of the corrupted data, which the outliers dominate, so the detector would begin aligned with the corruption. In 80 replicates of the design of Section 5 of the main text, a detector started from NNDSVD detected none of the injected outliers in 6 of 40 sparse matrices and 5 of 40 dense ones, with reconstruction errors as large as 0.5709. A detector started at random did so in none of the 80. The consequence for the user is that a Target Polish fit is reproducible only if the random seed is fixed.
+
+\paragraph{Second stage.} The start of the second stage is the user's choice: NNDSVD, NNDSVD with its zeros filled by the mean of the data, or a random start. We compared the three on the matrices of Section 5 of the main text, with a share of the factor entries set to zero that goes from none to 0.9, under scattered and column-filling corruption (script \texttt{33}, 20 replicates, 28 conditions at rank 3). The three starts give the same median error in every condition, to within 0.0002. They differ in the number of poor fits, those with a normalized error above 0.1: none from NNDSVD in any condition, 1 of 20 in one condition from NNDSVD with filled zeros, and 1 to 4 of 20 in four conditions from a random start, all on the sparsest data. At rank 15, NNDSVD has the lowest median error in 10 of 14 conditions. NNDSVD is therefore the default. On dense data such as the images of Section 7 of the main text, the error does not depend on the start, but the clustering of the loadings does, and NNDSVD with filled zeros is the better choice (Section~\ref{sup:orl}).
+
+
+\section{Restarts}
+\label{sup:restarts-method}
+
+A second-stage fit can end in a poor local minimum. The parameter $n_{\mathrm{restarts}}$, which defaults to 1, runs the second stage from additional random starts and keeps the fit with the smallest residual over the retained entries. The candidates can be compared in this way because they all fit the same data under the same mask. Section~\ref{sup:restarts-local} measures what restarts gain.
+
+
+\section{Lines emptied by the mask}
+\label{sup:dead}
+
+The mask can remove every entry of a row or a column. No retained entry then constrains the loadings of that line, and the solver leaves them as they were initialized. These loadings are not small: across the design, their norm has a median of 1.33 times that of a line that keeps entries, so they could be mistaken for estimates. They are set to zero after the second stage. This changes no fitted value at a retained entry, since an emptied line has none.
+
+
+\section{The threshold}
+\label{sup:threshold}
+
+By Section 4.3 of the main text, a threshold $\tau$ tolerates outliers of equal size up to a share $1/\ln(1/\tau)$ of the entries: 22\% at $10^{-2}$, 26\% at $2 \times 10^{-2}$, 33\% at $5 \times 10^{-2}$ and 43\% at $10^{-1}$. Table~\ref{sup:tab-tau} applies a fixed threshold to the matrices of Section 5 of the main text at rank 3, on the replicates of Table 2 of the main text (script \texttt{05}). The fixed threshold is available in the implementation as \texttt{adaptive\_tau=False}.
+
+\begin{table}[htbp]
+\centering
+\caption{A fixed threshold $\tau$, 20 replicates per condition (D: dense, S: sparse; scat: scattered corruption, col: filled columns). Left: number of replicates in which no injected outlier is detected. Right: median number of entries set aside on data without outliers.}
+\label{sup:tab-tau}
+\begin{tabular}{crrrrcrr}
+\toprule
+& \multicolumn{4}{c}{Nothing detected} & & \multicolumn{2}{c}{Set aside, no outliers} \\
+\cmidrule(r){2-5}\cmidrule(l){7-8}
+$\tau$ & D/scat & D/col & S/scat & S/col & & Dense & Sparse \\
+\midrule
+$10^{-2}$          & 0 & 0 & 0 & 8 & & 145 & 65 \\
+$2\times 10^{-2}$  & 0 & 0 & 0 & 0 & & 166 & 72 \\
+$3\times 10^{-2}$  & 0 & 0 & 0 & 0 & & 180 & 79 \\
+$5\times 10^{-2}$  & 0 & 0 & 0 & 0 & & 196 & 86 \\
+$10^{-1}$          & 0 & 0 & 0 & 0 & & 226 & 102 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A fixed threshold fails in one condition of this design, sparse data with filled columns, and only at $10^{-2}$. A higher threshold sets aside more entries when the data hold no outliers: 56\% more at $10^{-1}$ than at $10^{-2}$ (226 against 145 on dense data, 102 against 65 on sparse data). Section~\ref{sup:clean} measures the resulting loss of accuracy.
+
+The starting value is $10^{-1}$ for a matrix, because data with a large share of unequal outliers need it: on the images of Section 7 of the main text, a threshold of $10^{-2}$ sets aside only about half of the whitened pixels (Section~\ref{sup:orl}). A user who expects outliers to be rare, particularly on sparse data fitted at a generous rank, should lower it. For an array of three modes or more the starting value is $10^{-2}$ (Section~\ref{sup:fixed}). The implementation's default, and the method of the main text, is not a fixed threshold but the rule of Section 4.3 of the main text. Section~\ref{sup:fixed} compares the two.
+
+
+\section{What restarts gain}
+\label{sup:restarts-local}
+
+This measurement uses sparse matrices with scattered corruption at rank 3, on a set of replicates other than that of Table 2 of the main text, one of which gives a poor fit from a single start (script \texttt{02}). The worst-case errors of the two sets are therefore not comparable.
+
+On this set, the worst-case error is 0.0795 from a single start. Allowing 10 times as many iterations leaves it at 0.0795, and 40 times as many reduces it only to 0.0771. Five restarts reduce it to 0.0057, a factor of 14. The poor fit is therefore a local minimum, which more iterations do not leave and another start avoids. Restarts help only if the candidates have converged enough to be compared: at a tolerance of $10^{-3}$ for the second stage, the worst case stays at 0.0795. The tolerance is therefore $10^{-4}$.
+
+
+\section{Loss of accuracy on data without outliers}
+\label{sup:clean}
+
+A Target Polish fit is also requested when the data hold no outliers. Table~\ref{sup:tab-clean} compares it then with an ordinary fit (script \texttt{07}).
+
+\begin{table}[htbp]
+\centering
+\caption{NRMSE on $120 \times 25$ matrices without outliers, median\,/\,worst over 20 replicates: ordinary fast-HALS against the Target Polish fit from the starting threshold $10^{-1}$, the default for a matrix, and from $10^{-2}$, with the median number of entries the detector set aside. One fit of the last row is refused at $10^{-1}$.}
+\label{sup:tab-clean}
+\begin{tabular}{llccrcr}
+\toprule
+ & & & \multicolumn{2}{c}{Target Polish, $\tau_0 = 10^{-1}$} & \multicolumn{2}{c}{Target Polish, $\tau_0 = 10^{-2}$} \\
+\cmidrule(lr){4-5}\cmidrule(l){6-7}
+Data & Rank & Ordinary & NRMSE & Set aside & NRMSE & Set aside \\
+\midrule
+Dense  &  3 & 0.0061 / 0.0067 & 0.0087 / 0.0288 & 226 & 0.0074 / 0.0088 & 145 \\
+Dense  & 15 & 0.0153 / 0.0267 & 0.1719 / 1.0415 & 315 & 0.0872 / 1.8010 & 162 \\
+Sparse &  3 & 0.0039 / 0.3922 & 0.0143 / 0.2918 & 102 & 0.0092 / 0.2911 &  65 \\
+Sparse & 15 & 0.0209 / 0.0560 & 0.6720 / 2.3310 & 180 & 0.3777 / 3.5008 & 117 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Size of the loss.} At rank 3, the median error of the Target Polish fit is 1.4 times that of the ordinary fit on dense data and 3.7 times on sparse data. At rank 15, a rank well above the true rank of 3, it is 11 and 32 times. From a starting threshold of $10^{-2}$ these factors are 1.2 and 2.4 at rank 3, and 5.7 and 18 at rank 15. A threshold that tolerates more contamination therefore loses more accuracy when there is none.
+
+\paragraph{Cause.} The loss comes from which entries are set aside, not from how many. Masking the same number of entries at random positions gives a median error of 0.0312 on dense data and 0.0427 on sparse data at rank 15, against 0.1719 and 0.6720 for the entries chosen by the detector, a factor of 5.5 and 16. At a generous rank the model fits part of the noise. The largest residuals are then the entries whose noise it fits least well, and these are the entries that determine the additional components. Five restarts recover little on dense data and about half of the loss on sparse data (0.1719 to 0.1458, and 0.6720 to 0.3151).
+
+\paragraph{Fits that run away.} A second-stage fit can diverge, on data without outliers too: its reconstruction then reaches values far above the largest value of the data. The implementation refuses such a fit and tries another start (Section 4.4 of the main text), and Table~\ref{sup:tab-clean} is measured in this way. Without this safeguard, one replicate in 20 of dense data at rank 3 returns, from a starting threshold of $10^{-2}$, an NRMSE of 33.7 against a median of 0.0074, and nothing else in the output distinguishes it: it sets aside 136 entries, within the range of 127 to 171 of the other replicates, and empties no line. In the fits we examined, the loading that reaches the largest values had between $2 \times 10^{-6}$ and $3 \times 10^{-5}$ of its curvature on the retained entries of its line: a component had moved onto masked entries, where nothing constrains it. The two forms of the masked solver give the same fits, so this is not a numerical artifact. If every start runs away, up to eight additional ones included, the implementation raises an error and returns no fit, because neither the residual over the retained entries nor the largest reconstructed value is a sound basis for choosing among such fits. In one replicate, the fit with the smallest largest value had the largest error on the clean entries, 0.2560, where seven of the other eight candidates were below 0.031.
+
+\paragraph{Time.} Table~\ref{sup:tab-time} gives the time of a fit on data without outliers, for the ordinary fit, the Target Polish fit and a weighted fit that minimizes the CIM-weighted loss by multiplicative updates. The weighted fit for arrays was written for this comparison, starts at random and is not tuned, so its times and errors indicate an order of magnitude. The Target Polish fit takes 3 to 15 times as long as the ordinary fit, and the weighted fit 38 to 550 times as long. The weighted fit takes 3 to 41 times as long as the Target Polish fit on the generated matrices, 28 times on the images, and 11 to 52 times on three-way arrays. On the uncorrupted images, the relative error of the Target Polish fit is 0.159 against 0.123 for the ordinary fit, and that of the weighted fit 0.170: at 40 components, both lose accuracy when there is nothing to set aside.
+
+\begin{table}[htbp]
+\centering
+\caption{Data without outliers: time and relative error $\|\X - \widehat{\X}\|_F / \|\X\|_F$ of the ordinary fit, the Target Polish fit and a weighted fit by multiplicative updates (script \texttt{34}). Medians over 10 replicates for the $120 \times 25$ matrices, 5 for arrays and 3 seeds for the images. The matrices have true rank 3; the arrays are those of designs 1 and 2 of Table 3 of the main text. No Target Polish fit is refused. TP: Target Polish fit.}
+\label{sup:tab-time}
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrccc}
+\toprule
+ & \multicolumn{3}{c}{Time, s} & \multicolumn{2}{c}{Ratio to ordinary} & \multicolumn{3}{c}{Relative error} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(l){7-9}
+Data & Ord. & TP & Weighted & TP & Weighted & Ord. & TP & Weighted \\
+\midrule
+Matrix, dense, rank 3 & 0.007 & 0.060 & 0.397 & 8.8 & 58 & 0.0042 & 0.0061 & 0.0237 \\
+Matrix, dense, rank 15 & 0.012 & 0.180 & 0.459 & 14.7 & 38 & 0.0032 & 0.2240 & 0.0970 \\
+Matrix, sparse, rank 3 & 0.002 & 0.010 & 0.406 & 4.3 & 177 & 0.0036 & 0.0138 & 0.0268 \\
+Matrix, sparse, rank 15 & 0.012 & 0.152 & 0.470 & 12.3 & 38 & 0.0023 & 1.3178 & 0.3836 \\
+\midrule
+Array $40 \times 25 \times 12$, dense, rank 3 & 0.011 & 0.071 & 2.45 & 6.3 & 217 & 0.0041 & 0.0059 & 0.0061 \\
+Array, dense, rank 15 & 0.040 & 0.269 & 3.07 & 6.7 & 76 & 0.0047 & 0.0050 & 0.0526 \\
+Array, sparse, rank 3 & 0.005 & 0.025 & 0.387 & 5.1 & 79 & 0.0037 & 0.0092 & 0.6258 \\
+Array, sparse, rank 15 & 0.039 & 0.139 & 3.14 & 3.6 & 81 & 0.0029 & 0.0410 & 0.3330 \\
+\midrule
+Array $60 \times 30 \times 20$, dense, rank 3 & 0.012 & 0.081 & 4.19 & 7.0 & 359 & 0.0040 & 0.0067 & 0.0046 \\
+Array, dense, rank 10 & 0.039 & 0.213 & 5.63 & 5.4 & 143 & 0.0046 & 0.0051 & 0.0056 \\
+Array, sparse, rank 3 & 0.006 & 0.078 & 3.34 & 12.9 & 550 & 0.0035 & 0.0090 & 0.2704 \\
+Array, sparse, rank 10 & 0.012 & 0.139 & 3.36 & 11.4 & 274 & 0.0036 & 0.0299 & 0.1980 \\
+\midrule
+Face images, 40 components & 0.706 & 2.165 & 60.39 & 3.1 & 86 & 0.1231 & 0.1590 & 0.1703 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Recommendation.} The Target Polish fit is intended for data believed to hold outliers. On data without outliers fitted at a generous rank, it should not be used.
+
+
+\section{Center of the polished target: mean or median}
+\label{sup:centre}
+
+The center $\mu$ of the polished target can be the mean or the median of the data. The implementation uses the mean. With the median in its place, nothing changes in the design of Section~5 of the main text: in each condition, every injected outlier is detected and no clean entry is flagged with either center, and the median and worst reconstruction errors agree to four decimal places (script \texttt{06}). The reason is that the center only replaces entries whose weight is negligible, and the first-stage factors fitted to it are discarded.
+
+
+\section{The Gram identity in the masked solver}
+\label{sup:gram}
+
+By Proposition~1 of the main text, the leading terms of the masked update are those of the unweighted solver, so the Gram identity (6) of the main text applies to them. This section measures what it saves.
+
+For a matrix, the Khatri--Rao product $\kr_{i \neq d}\B_i$ is the other factor, and the identity reduces to the product that the solver computes anyway. Nothing is saved: the ratio of the time of the direct computation to that of the identity is 0.87 and 0.92 on the two modes of the design of Section 5 of the main text.
+
+From three modes up, the identity replaces a product over $\prod_{i \neq d} n_i$ rows with products over $\sum_{i \neq d} n_i$ rows. On a $200 \times 80 \times 60$ array at rank 20, the time of the Gram term falls by a factor of 20 to 51 depending on the mode, and on a $500 \times 200 \times 150$ array at rank 30 by a factor of 73 to 174. The saving on the whole update is smaller, because the product of the unfolded array with the Khatri--Rao product, which the identity does not affect, accounts for 70 to 85\% of the time spent on each mode.
+
+
+\section{Sensitivity to the constant $\kappa$}
+\label{sup:kappa}
+
+A fiber counts as concentrated when a share $\kappa = 0.90$ of its observed entries is masked (Section 4.3 of the main text). Table~\ref{sup:tab-kappa} varies $\kappa$ with the other constants fixed (script \texttt{21}).
+
+\begin{table}[htbp]
+\centering
+\caption{The rule as $\kappa$ varies, 20 replicates per condition (d: dense, s: sparse). First two columns, data without outliers: median number of entries set aside (226 and 102 under the fixed threshold). Other columns, filled columns amounting to 12\% or 24\% of the entries, or outliers at 3 times the clean maximum: number of replicates with incomplete detection\,/\,worst NRMSE. At every $\kappa$, some injected outliers are detected in every replicate.}
+\label{sup:tab-kappa}
+\begin{tabular}{crrccccc}
+\toprule
+$\kappa$ & none/d & none/s & col 12\%/d & col 12\%/s & col 24\%/d & col 24\%/s & col $3\times$/s \\
+\midrule
+0.50 & 286 & 104 & 0 / 0.0082 & 0 / 0.0050 & 0 / 0.0082 & 0 / 0.0049 & 0 / 0.0050 \\
+0.60 & 256 & 102 & 0 / 0.0082 & 0 / 0.0050 & 0 / 0.0082 & 0 / 0.0049 & 0 / 0.0050 \\
+0.70 & 234 & 102 & 0 / 0.0082 & 0 / 0.0050 & 0 / 0.0082 & 0 / 0.0049 & 0 / 0.0050 \\
+0.80 & 234 & 102 & 0 / 0.0082 & 0 / 0.0050 & 0 / 0.0082 & 0 / 0.0049 & 0 / 0.0050 \\
+0.90 & 226 & 102 & 0 / 0.0082 & 0 / 0.0050 & 0 / 0.0082 & 0 / 0.0049 & 0 / 0.0050 \\
+0.95 & 226 & 102 & 0 / 0.0082 & 0 / 0.0050 & 0 / 0.0082 & 1 / 0.1587 & 0 / 0.0050 \\
+1.00 & 226 & 102 & 0 / 0.0082 & 0 / 0.0050 & 0 / 0.0082 & 13 / 1.0711 & 0 / 0.0050 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+On data with outliers, the results are the same from $\kappa = 0.50$ to $0.90$. Below 0.90, the rule raises the threshold on some dense matrices without outliers, and more entries are set aside. At 0.95, detection is incomplete in one replicate of the condition with the most corruption, and at $\kappa = 1$, which requires a fiber to be masked entirely, in 13. The value 0.90 is thus the lowest at which the rule does not raise the threshold on data without outliers and the highest at which detection is complete. The range of suitable values is narrow.
+
+
+\section{A fixed threshold against the rule}
+\label{sup:fixed}
+
+Every table of the main text is obtained with the threshold rule of Section 4.3 of the main text. This section compares the rule with a fixed threshold, and measures what each part of the rule contributes (scripts \texttt{04} and \texttt{19}).
+
+\begin{table}[htbp]
+\centering
+\caption{Two fixed thresholds against the rule, which starts at $10^{-1}$; 20 replicates, $120 \times 25$. Number of replicates in which no injected entry is detected (none) or not all of them (incomplete), the smallest share of injected entries detected under the rule, and the worst NRMSE over the clean entries. Only the conditions where a fixed threshold fails are listed; 12\% and 24\% are the shares of entries in the filled columns, and $3\times$ to $20\times$ the size of the outliers relative to the clean maximum. Under the fixed threshold $10^{-2}$ one fit is refused in the first condition and one in the $20\times$ condition.}
+\label{sup:tab-fixed}
+\begin{tabular}{lccccccc}
+\toprule
+ & \multicolumn{2}{c}{Fixed $10^{-2}$} & \multicolumn{2}{c}{Fixed $10^{-1}$} & & \multicolumn{2}{c}{Rule} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){7-8}
+Condition (rank 3/3 unless stated) & None & Worst & Incompl. & Worst & & Min.\ det. & Worst \\
+\midrule
+Sparse / column 12\%            & \ \ 8 & 0.4641 & \ \ 0 & 0.0050 & & 100\% & 0.0050 \\
+Sparse / column 12\%, fitted rank 15 & \ \ 8 & 0.0054 & \ \ 0 & 0.0032 & & 100\% & 0.0032 \\
+\midrule
+\multicolumn{8}{l}{\emph{Other rates and magnitudes}}\\
+Dense / column 24\%             & 20 & 0.3301 & \ \ 0 & 0.0082 & & 100\% & 0.0082 \\
+Sparse / column 24\%            & 20 & 0.5136 & 20 & 1.0711 & & 100\% & 0.0049 \\
+Sparse / column $3\times$        & \ \ 7 & 0.4636 & \ \ 0 & 0.0050 & & 100\% & 0.0050 \\
+Sparse / column $6\times$        & \ \ 8 & 0.4640 & \ \ 0 & 0.0050 & & 100\% & 0.0050 \\
+Sparse / column $20\times$       & \ \ 8 & 0.4642 & \ \ 0 & 0.0050 & & 100\% & 0.0050 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Matrices.} Table~\ref{sup:tab-fixed} agrees with the bound (16) of the main text. With 12\% of the entries corrupted, a fixed threshold of $10^{-2}$, which tolerates 22\% of equal outliers, still fails on sparse data; a threshold of $10^{-1}$ does not. With 24\% corrupted, a threshold of $10^{-2}$ detects nothing in any replicate, dense or sparse. A threshold of $10^{-1}$ then detects everything on dense data but not on sparse data, where as little as 68\% of the injected entries are flagged. With the rule, every injected entry is flagged and no clean one, in every replicate of every condition, and the worst error is that of a fit of data without outliers. On data without outliers, the rule sets aside exactly the entries that the fixed threshold sets aside. In the sparse condition with filled columns of Table 1 of the main text, a fixed threshold of $10^{-2}$ gives the two stages an error of 0.0800\,/\,0.4296 (median\,/\,worst), against 0.0035\,/\,0.0055 from $10^{-1}$, with or without the rule.
+
+\paragraph{Parts of the rule.} Each part of the rule was removed in turn, from a starting value of $10^{-2}$.
+\begin{itemize}\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+\item \emph{Raising the threshold when the mask is empty.} Without this clause, when the detector flags nothing at the starting value, the number of concentrated fibers is zero and cannot increase, and the threshold stays at a value at which nothing is detected.
+\item \emph{The comparison with chance and the minimum length of a fiber.} Without them, the rule raises the threshold on data without outliers as soon as one mode is short: in 3, 8 and 13 of 20 fits of $600 \times 5$, $1000 \times 3$ and $1500 \times 2$ matrices, because a row of two entries is easily masked entirely. With them, it does so in none of the 60. The comparison with chance alone is not sufficient (3, 8 and 10 of 20).
+\item \emph{The length of the ladder.} With a ladder that stops at $10^{-1}$, corruption of 6 columns of 25 is only partly detected, with a worst error of 0.15 on dense data and 0.64 on sparse data.
+\item \emph{Masking concentrated fibers whole.} Without this step, detection is incomplete in 6 of 20 replicates of the sparse condition with filled columns, with a worst error of 0.52.
+\end{itemize}
+
+\paragraph{Three-way arrays.} The rule was applied without change to designs 2 and 3 of Table 3 of the main text (script \texttt{30}, 10 replicates per condition), from the starting value $10^{-2}$ of arrays of three modes or more. With a fixed threshold of $10^{-2}$, no injected entry is detected in sparse arrays corrupted along fibers in 10 of 10 replicates at both ranks of design 2 and in 2 of 10 at the lower rank of design 3, nor in arrays with a corrupted slice in 2 of 10 at the lower rank of design 2. With the rule, some injected entries are detected in every fit. Detection is complete in every condition of design 3 and in all conditions of design 2 but the two with sparse arrays corrupted along fibers, where the smallest share detected is 91\% and 95\%. No clean entry of an array with outliers is flagged. On arrays without outliers, the rule raises the threshold in 1 of 40 fits of design 2 and 3 of 40 of design 3, all dense. From a starting value of $10^{-1}$, it raises the threshold in 33 of these 80 fits, which is why the starting value is $10^{-2}$ for such arrays.
+
+\paragraph{A caution.} The length of the ladder and the masking of whole fibers were set with all the conditions of Table~\ref{sup:tab-fixed} in view. The table therefore shows that the rule can be tuned to work across these conditions, not that it would work on new ones. Designs 2 and 3 of three-way arrays were not used to set it.
+
+
+\section{Refreshing the polished target}
+
+Recomputing the polished target at every iteration would require the full residual at every iteration, which is the cost that the method avoids. The target is therefore recomputed only when a regularly spaced sample of its entries has changed appreciably, the spacing being such that a small fixed share of the entries is examined. Between two refreshes the target is fixed, and fast-HALS decreases the criterion (10) of the main text monotonically.
+
+
+\section{The check on held-out entries: details and a limit}
+\label{sup:limit}
+
+This section gives the measurements behind Sections 4.5, 6.3 and 6.4 of the main text, then a limit of the check.
+
+\paragraph{Three-way arrays without the check.} On the first design of Table 3 of the main text, 10 replicates per condition, the estimator without the check gives 148 fits of 160 with a normalized error below 0.1 and 12 between 0.1 and 1 (script \texttt{20}). The 12 are all fits of sparse arrays, and nothing computed from the fit itself distinguishes them.
+
+\paragraph{The cut.} The cut $c = 0.05$ was set on 157 fits of the first design with a single draw of hidden entries, then applied unchanged to 10 further replicates and to the two other designs (scripts \texttt{23} and \texttt{24}). Over those 640 fits, the check failed for 33 of the 34 poor fits, the exception having an error of 0.125, and for 51 of the 593 accurate ones.
+
+\paragraph{The second draw.} The outcome of the check depends on which entries are hidden. When each of 320 arrays is checked on three independent draws, 229 pass all three, 29 pass none, and 62, all sparse, pass some and fail others (script \texttt{26}). A second draw reduces the number of refused fits from 61 to 48 without accepting any additional poor fit. A third draw reduces it to 29 and accepts one. Outliers among the hidden entries are not the reason why accurate fits fail: no outlier was left among the scored entries of any of the 38 accurate fits that failed on the first draw. In Table 3 of the main text, the two poor fits that are accepted have errors of 0.29 and 0.83, with 99\% and 98\% of the injected entries detected.
+
+\paragraph{The cut depends on the noise.} The cut of 0.05 was set on arrays with 2 to 5\% noise. On design 3 of Table 3 of the main text with noise at 30\% of the mean, 154 of 160 fits are accurate, and their error on the hidden entries ranges from 0.050 to 0.152: on the first draw the cut refuses all 154. The cut must therefore be set above the error that an accurate fit of the data reaches on entries it has not seen. An ordinary fit made with entries held out gives that error, inflated if the data hold outliers.
+
+\paragraph{Matrices.} The check applies to a matrix as it does to an array of three modes or more, but the error on the hidden entries distinguishes poorly between accurate and poor fits. On the matrices of Section 5 of the main text, with or without corruption, at ranks 3 and 15, the Target Polish fit was run with a tenth of the entries held out. Of the 226 fits that did not run away, 102 have an error above 0.05 on the hidden entries on the first draw, and 59 of those 102 are accurate. On the images of Section 7 of the main text, the error on the hidden entries is 0.14 to 0.15 for accurate fits. The fit then takes 19 to 23 seconds instead of 1.5, because with entries held out the first stage can no longer use unweighted sweeps.
+
+\paragraph{Three-way arrays without outliers.} These are the details of Table 4 of the main text (script \texttt{31}). On dense arrays, the score is 1.00 for both fits in every replicate. The Target Polish fit sets aside 3.6\% to 5.1\% of the entries (median), and its normalized error is slightly higher than that of the ordinary fit at the lower rank, 0.008 against 0.005 in the first design, and about equal at the higher rank. On sparse arrays, in the five conditions where the components are identifiable, 79 Target Polish fits of 100 are accepted: 67 are as close to the generating components as the ordinary fit, 12 are closer and none is farther. The 12 are arrays on which the ordinary fit is itself poor, which happens for 15 of those 100 arrays. A random start in place of the default one does not help the ordinary fit, which is then poor for 36. In the sixth condition, sparse arrays of the first design at rank 15, the ordinary fit reproduces the array (median normalized error 0.012) with a median score of 0.01, so the generating components cannot serve as a reference. There, the 13 accepted Target Polish fits have a median normalized error of 0.019.
+
+\paragraph{A limit of the check.} The check scores a fit on the hidden entries that the detector does not flag. Leaving out the flagged ones is necessary: no fit can predict an outlier among the hidden entries, and scoring it would refuse an accurate fit. As a consequence, the check says nothing about the entries that the detector set aside.
+
+This matters when an array holds no outliers. The detector compares each residual with the typical size of all residuals, so it always flags some entries. When outliers are present, they raise that typical size and no clean entry is flagged: a median of 0 in every condition with outliers of the first design. When there are none, the detector flags the largest clean values: a median of 536 entries of a dense array and 118 of a sparse one. For a dense array this has no consequence. For a sparse array, the entries set aside can be those that determine part of the solution, and the second stage can then fit them poorly while fitting all the others well.
+
+\begin{table}[htbp]
+\centering
+\caption{Two fits of sparse $40 \times 25 \times 12$ arrays at rank 15, with no outlier injected, that passed the check (script \texttt{29}). Relative error of the fit made on 90\% of the entries, by group of entries. The check sees the third column only.}
+\label{sup:tab-limit}
+\begin{tabular}{lrrrr}
+\toprule
+ & \multicolumn{2}{c}{Entries the fit was given} & \multicolumn{2}{c}{Hidden entries} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Entries masked by the detector & Kept & Masked & Scored & Flagged \\
+\midrule
+81 of 10{,}757 (0.8\%)  & 0.042 & 0.741 & 0.039 & 0.432 \\
+163 of 10{,}715 (1.5\%) & 0.006 & 0.316 & 0.008 & 0.061 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{sup:tab-limit} shows two such fits. In both, the error on the scored hidden entries is below the cut of 0.05, while the error on the entries masked by the detector is large. Those entries, about 1\% of the array, account for 95\% and 100\% of the squared error against the generated array. Such a fit cannot be distinguished from an accurate fit of an array with that many scattered outliers. Another draw of hidden entries does not help, because every draw leaves out the same kind of entry. We know of no criterion computed from the fit that distinguishes the two situations.
+
+
+\section{The face images}
+\label{sup:orl}
+
+This section gives the measurements behind Section 7 of the main text (script \texttt{32}). The 400 ORL images are read in the order of their folders and files, converted to 8-bit gray levels and reduced to $37 \times 30$ pixels by bicubic interpolation. The block corruption sets a $13 \times 13$ square to 255 in each image, 15.2\% of its pixels. The scattered corruption sets 166 pixels to 255, 15.0\%. Fits have 40 components, a tolerance of $10^{-4}$ and at most 200 iterations. RRE is the relative error $\|\X - \W\Hm^\top\|_F / \|\X\|_F$ against the uncorrupted images. ACC and NMI are the accuracy and the normalized mutual information of a 40-means clustering of the image loadings against the subjects, each cluster being labeled by its most frequent subject.
+
+\begin{table}[htbp]
+\centering
+\caption{ORL images, 40 components, start NNDSVD with filled zeros: mean over 10 draws of the corruption, with the range of the RRE over the draws. The weighted fit minimizes the CIM-weighted loss by multiplicative updates \citep{Du2012RobustNM}, written for this comparison. An ordinary fit of the uncorrupted images has RRE 0.1231, ACC 0.708 and NMI 0.828.}
+\label{sup:tab-orl}
+\begin{tabular}{llcccr}
+\toprule
+Corruption & Fit & RRE (min to max) & ACC & NMI & Time, s \\
+\midrule
+Block     & Ordinary & 0.4139 (0.4100 to 0.4207) & 0.210 & 0.372 & 0.76 \\
+          & Target Polish & 0.1353 (0.1345 to 0.1361) & 0.736 & 0.851 & 2.15 \\
+          & Weighted & 0.3108 (0.3038 to 0.3187) & 0.450 & 0.607 & 24.11 \\
+\midrule
+Scattered & Ordinary & 0.2893 (0.2886 to 0.2899) & 0.487 & 0.644 & 0.79 \\
+          & Target Polish & 0.1310 (0.1289 to 0.1326) & 0.721 & 0.841 & 2.22 \\
+          & Weighted & 0.1318 (0.1316 to 0.1323) & 0.701 & 0.831 & 26.76 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The Target Polish fit sets aside every whitened pixel of the blocks in every draw, and 94.2\% of the scattered ones (93.1 to 95.8\%), with 2.5\% and 2.6\% of the other pixels. The threshold rule does not raise the threshold in any draw.
+
+\begin{table}[htbp]
+\centering
+\caption{The Target Polish fit of Table~\ref{sup:tab-orl} by start of the second stage, and the ordinary fit of the uncorrupted images from the same start. Mean over 10 draws.}
+\label{sup:tab-orl-start}
+\begin{tabular}{lccccccccc}
+\toprule
+ & \multicolumn{3}{c}{Block, Target Polish} & \multicolumn{3}{c}{Scattered, Target Polish} & \multicolumn{3}{c}{Uncorrupted, ordinary} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(l){8-10}
+Start & RRE & ACC & NMI & RRE & ACC & NMI & RRE & ACC & NMI \\
+\midrule
+NNDSVD, filled zeros & 0.1353 & 0.736 & 0.851 & 0.1310 & 0.721 & 0.841 & 0.1231 & 0.708 & 0.828 \\
+NNDSVD               & 0.1354 & 0.692 & 0.827 & 0.1305 & 0.696 & 0.825 & 0.1225 & 0.453 & 0.614 \\
+Random               & 0.1354 & 0.688 & 0.823 & 0.1308 & 0.671 & 0.807 & 0.1230 & 0.673 & 0.825 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Start of the second stage.} The reconstruction error does not depend on the start (Table~\ref{sup:tab-orl-start}). The clustering does, most of all for the ordinary fit of the uncorrupted images, where NNDSVD without filled zeros gives an accuracy of 0.45 against 0.71. This is why NNDSVD with filled zeros is recommended for dense data.
+
+\paragraph{Starting threshold.} From a starting threshold of $10^{-2}$ in place of $10^{-1}$, the detector sets aside 53.5\% of the whitened pixels of the blocks and 55.1\% of the scattered ones (3 draws; 52.6 to 56.3\% over both), with fewer than 10 other pixels, and the RRE of the Target Polish fit is 0.338 and 0.171. The whitened pixels are 15\% of the entries, below the 22\% that this threshold tolerates for outliers of equal size. Their residuals are not equal, however: a white pixel on a light part of a face is a smaller error than one on a dark part.
+
+\paragraph{Number of components.} With 80 and 120 components in place of 40, the ordinary fit of the uncorrupted images has an RRE of 0.094 and 0.077, the Target Polish fit of the block-corrupted images 0.119 and 0.119, and the ordinary fit of the same images 0.416 and 0.417 (one draw). Additional components improve the Target Polish fit less than they improve the fit of the uncorrupted images, because 15\% of each image is not available to it. They do not improve the ordinary fit of the corrupted images.
+
+\paragraph{Time of the second stage.} With 17\% of the entries masked, the second stage uses the form of Section 4.2 of the main text that fills in the masked entries, and takes 1.3 of the 2.2 seconds. On a generated $1110 \times 400$ matrix of rank 40 with 16\% of its entries masked, one sweep of that form takes 4.3 milliseconds, filling included, against 112 for a sweep that carries the masked residual, a ratio of 26.
+
+
+\section{Scripts}
+\label{sup:scripts}
+
+The tables of the main text and of this supplement are produced by scripts kept with the source of the \texttt{enAInem} package under \texttt{experiments/robust\_polish/}. Each takes the path of the repository as its first argument. The face images, reduced to $37 \times 30$ pixels, are kept with the scripts, with credit to AT\&T Laboratories Cambridge; script \texttt{32} takes the path of the original images as an optional second argument. The measurements of Sections~\ref{sup:init} (first stage), \ref{sup:dead} and \ref{sup:gram}, and the paragraphs on matrices and on the noisier design in Section~\ref{sup:limit}, were made interactively and have no numbered script.
+
+\begin{table}[htbp]
+\centering
+\caption{Scripts and what they produce.}
+\begin{tabular}{lp{0.78\textwidth}}
+\toprule
+Script & Produces \\
+\midrule
+\texttt{01} & The first stage alone against the two stages (main text, Table 1; \texttt{fixed} for Section~\ref{sup:fixed}). It also prints two multiplicative refits that are not reported \\
+\texttt{02} & Restarts and refit tolerance (Section~\ref{sup:restarts-local}) \\
+\texttt{04} & Rank misspecification, fixed threshold and rule (main text, Table 2; Table~\ref{sup:tab-fixed}) \\
+\texttt{05} & Threshold sweep (Section~\ref{sup:threshold}) \\
+\texttt{06} & Center of the polished target (Section~\ref{sup:centre}) \\
+\texttt{07} & Loss of accuracy on data without outliers (Section~\ref{sup:clean}) \\
+\texttt{19} & Other rates, magnitudes and shapes, fixed threshold and rule (Table~\ref{sup:tab-fixed}) \\
+\texttt{20} & Three-way arrays without the check (Section~\ref{sup:limit}) \\
+\texttt{21} & Sweep of $\kappa$ (Section~\ref{sup:kappa}) \\
+\texttt{23}, \texttt{24} & Three-way arrays: the cut of the check, on the first design and on two others (Section~\ref{sup:limit}) \\
+\texttt{25} & Three-way through the estimator (main text, Table 3) \\
+\texttt{26} & Three-way arrays: three draws of hidden entries per array (Section~\ref{sup:limit}) \\
+\texttt{29} & Three-way arrays: two poor fits that pass the check (Section~\ref{sup:limit}) \\
+\texttt{30} & The threshold rule on designs 2 and 3 of three-way arrays (Section~\ref{sup:fixed}) \\
+\texttt{31} & Three-way arrays without outliers: the Target Polish fit against the ordinary fit (Table 4 of the main text) \\
+\texttt{32} & The face images: table and figure (main text, Section 7; Section~\ref{sup:orl}) \\
+\texttt{33} & The start of the second stage by sparsity of the data (Section~\ref{sup:init}) \\
+\texttt{34} & Time and error of the ordinary, Target Polish and weighted fits on data without outliers (Table~\ref{sup:tab-time}) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\bibliographystyle{plainnat}
+\bibliography{main}
+
+\end{document}

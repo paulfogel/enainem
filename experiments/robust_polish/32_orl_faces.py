@@ -26,14 +26,17 @@ For the robust fit it also reports the share of whitened pixels the
 detector sets aside, the honest pixels set aside, and the time of the
 second-stage fit alone.
 
-The images are not distributed with the package. They are the AT&T
-"Database of Faces" (ORL): 40 folders s1 ... s40 of 10 .pgm files.
+The images are the AT&T "Database of Faces" (ORL), credit AT&T Laboratories
+Cambridge (see orl_README.txt). Their reduced version, 37 x 30 pixels, is
+stored beside this script in orl_37x30.npz and is read by default. Give the
+path to the original database (40 folders s1 ... s40 of 10 .pgm files) to
+redo the reduction from the originals; this needs Pillow.
 
-Run:  python 32_orl_faces.py /path/to/repo /path/to/ORL [draws] [methods] [init]
+Run:  python 32_orl_faces.py /path/to/repo [/path/to/ORL] [draws] [methods] [init]
       methods: any of h (fast-HALS), r (robust), w (weighted CIM); default hrw
       init: nndsvda (default), nndsvd or random
 
-      python 32_orl_faces.py /path/to/repo /path/to/ORL figure [file] [image] [init] [components]
+      python 32_orl_faces.py /path/to/repo [/path/to/ORL] figure [file] [image] [init] [components]
       draws one image (default the first) for both corruptions, noise draw 0:
       original, corrupted, ordinary fit, robust fit, the ordinary fit of the
       clean images for reference, pixels set aside; saved to `file` (default orl_example.png). 40 components unless another
@@ -41,21 +44,22 @@ Run:  python 32_orl_faces.py /path/to/repo /path/to/ORL [draws] [methods] [init]
 """
 import os, sys, time, warnings
 warnings.filterwarnings("ignore")
-REPO, ORL = sys.argv[1], sys.argv[2]
-FIGURE = len(sys.argv) > 3 and sys.argv[3] == "figure"
+REPO, ARGS = sys.argv[1], sys.argv[2:]
+ORL = ARGS.pop(0) if ARGS and os.path.isdir(ARGS[0]) else None     # None: the stored reduced images
+STORED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "orl_37x30.npz")
+FIGURE = len(ARGS) > 0 and ARGS[0] == "figure"
 if FIGURE:
-    OUT = sys.argv[4] if len(sys.argv) > 4 else "orl_example.png"
-    FACE = int(sys.argv[5]) if len(sys.argv) > 5 else 0
-    INIT = sys.argv[6] if len(sys.argv) > 6 else "nndsvda"
-    COMPONENTS = int(sys.argv[7]) if len(sys.argv) > 7 else None
+    OUT = ARGS[1] if len(ARGS) > 1 else "orl_example.png"
+    FACE = int(ARGS[2]) if len(ARGS) > 2 else 0
+    INIT = ARGS[3] if len(ARGS) > 3 else "nndsvda"
+    COMPONENTS = int(ARGS[4]) if len(ARGS) > 4 else None
 else:
-    DRAWS = int(sys.argv[3]) if len(sys.argv) > 3 else 10
-    METHODS = sys.argv[4] if len(sys.argv) > 4 else "hrw"
-    INIT = sys.argv[5] if len(sys.argv) > 5 else "nndsvda"
+    DRAWS = int(ARGS[0]) if len(ARGS) > 0 else 10
+    METHODS = ARGS[1] if len(ARGS) > 1 else "hrw"
+    INIT = ARGS[2] if len(ARGS) > 2 else "nndsvda"
 sys.path.insert(0, REPO)
 import numpy as np
 from collections import Counter
-from PIL import Image
 from sklearn.cluster import KMeans
 from sklearn.metrics import accuracy_score, normalized_mutual_info_score
 from enainem import EnAInem, DivergedFitError
@@ -65,6 +69,10 @@ EPS = np.finfo(np.float32).eps
 
 
 def load(path):
+    if path is None:
+        stored = np.load(STORED)
+        return stored["images"].astype(float), stored["labels"]
+    from PIL import Image
     images, labels = [], []
     for label, person in enumerate(sorted(os.listdir(path))):
         folder = os.path.join(path, person)
@@ -136,7 +144,7 @@ def figure(X):
                          "savefig.bbox": "tight", "savefig.pad_inches": 0.06})
     settings = dict(n_components=COMPONENTS or RANK, init=INIT, tol=1e-4, max_iter=200, random_state=0)
     print(f"{settings['n_components']} components, init {INIT}")
-    heads = ["Original", "Corrupted", "Ordinary fit", "Robust fit", "Fit of the\nclean images", "Pixels\nset aside"]
+    heads = ["Original", "Corrupted", "Ordinary fit", "Target Polish fit", "Fit of the\nclean images", "Pixels\nset aside"]
     fig, axes = plt.subplots(2, 6, figsize=(7.08, 3.3), layout="constrained")
     error = lambda fit: np.linalg.norm(X[:, FACE] - fit) / np.linalg.norm(X[:, FACE])
     B = EnAInem(**settings).fit_transform(X)["B"]
