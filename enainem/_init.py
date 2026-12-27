@@ -126,6 +126,10 @@ def _nndsvd(
     ----------
     C. Boutsidis, E. Gallopoulos: SVD based initialization: A head start for
     nonnegative matrix factorization. Pattern Recognition, 2008.
+
+    Step 2 follows the sequential unfolding SVD, truncated to one term per
+    component: J. Salmi, A. Richter, V. Koivunen, IEEE Trans. Signal Process.,
+    2009; K. Batselier, H. Liu, N. Wong, SIAM J. Matrix Anal. Appl., 2015.
     """
     n_dims = X.ndim
     dim_restore = np.zeros(n_dims).astype(int)

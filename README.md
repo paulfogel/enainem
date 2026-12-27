@@ -78,6 +78,13 @@ factor is reshaped and reduced by a rank-1 SVD, splitting off the next mode and
 leaving the rest to be unravelled in turn. Modes are taken in decreasing size
 by default, which `dim_order` overrides.
 
+The construction is a truncated, non-negative variant of the sequential
+unfolding SVD ([Salmi, Richter and Koivunen, 2009](https://doi.org/10.1109/TSP.2009.2027740)),
+also known as the tensor-train rank-1 SVD
+([Batselier, Liu and Wong, 2015](https://doi.org/10.1137/141000658)), with
+NNDSVD at its first level. Unlike a start computed mode by mode, it keeps the components
+aligned across modes: column k of every factor comes from the same component.
+
 The starting point therefore comes from the data rather than from a random
 draw, and it is deterministic: the iterative SVD underneath is given a fixed
 seed of its own rather than the estimator's `random_state`, so changing seeds

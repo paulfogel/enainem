@@ -1,6 +1,6 @@
 # References of the paper and supplement: what each is cited for, and how it was checked
 
-Checked on 27 December 2026. The table covers the 25 works cited in `main.tex`
+Checked on 27 December 2026. The table covers the 27 works cited in `main.tex`
 and `supplement.tex`. "M" is the main text, "S" the supplement.
 
 How to read the last two columns:
@@ -41,10 +41,12 @@ from one of these works should be confirmed in the work itself.
 | 19 | Kim and Choi 2009, IEEE ICASSP | 10.1109/ICASSP.2009.4959890 | M 3.3 | Weighted NMF | Abstract | Applies. Weighted NMF for incomplete data matrices, with dedicated algorithms. |
 | 20 | Acar, Dunlavy, Kolda and Mørup 2011, Chemom. Intell. Lab. Syst. | 10.1016/j.chemolab.2010.08.004 | M 3.3 | Tensors with missing entries fitted by gradient-based optimization of the weighted loss | Abstract (preprint) | Applies. Weighted least squares on the known entries, solved by a first-order method (CP-WOPT). |
 | 21 | Zhang, Wang, Ford and Makedon 2006, SIAM SDM | 10.1137/1.9781611972764.58 | M 3.3; S1 | Expectation-maximization treatment of missing entries in NMF | Abstract | Applies. Two variants for incomplete matrices, one based on the EM procedure and one weighted. |
-| 22 | Boutsidis and Gallopoulos 2008, Pattern Recognit. | 10.1016/j.patcog.2007.09.010 | M 3.5 | NNDSVD initialization | Abstract | Applies. NNDSVD, an initialization of NMF by two SVD steps, suited to sparse factors, with variants for dense factors. |
+| 22 | Boutsidis and Gallopoulos 2008, Pattern Recognit. | 10.1016/j.patcog.2007.09.010 | M 3.5; S4 | NNDSVD initialization | Abstract | Applies. NNDSVD, an initialization of NMF by two SVD steps, suited to sparse factors, with variants for dense factors. |
 | 23 | Owen and Perry 2009, Ann. Appl. Stat. | 10.1214/08-AOAS227 | M 3.5 | Holding out part of a matrix to judge a factorization, for choosing its rank | Abstract (preprint) | Applies as worded. A set of rows and a set of columns are held out, to choose the rank of an SVD or an NMF. It is not a check of a single fit. |
 | 24 | Samaria and Harter 1994, IEEE Workshop Appl. Comput. Vis. | 10.1109/ACV.1994.341300 | M 6 | The ORL database of faces | Secondary (database README) | Applies. The database README names this paper as the reference to cite. |
 | 25 | Rousseeuw 1984, J. Am. Stat. Assoc. | 10.1080/01621459.1984.10477105 | M Discussion | Trimmed estimators in robust regression | Summary of full text | Applies. Section 4 defines least trimmed squares, the sum of the smallest squared residuals, next to least median of squares. |
+| 26 | Salmi, Richter and Koivunen 2009, IEEE Trans. Signal Process. | 10.1109/TSP.2009.2027740 | M 3.5; S4 | Sequential unfolding SVD, of which the tensor start is a truncated non-negative variant | Abstract | Applies. An SVD is applied sequentially to the unfolded tensor reshaped from the right singular vectors of the previous mode; the tensor is described as a sum of rank-one terms. |
+| 27 | Batselier, Liu and Wong 2015, SIAM J. Matrix Anal. Appl. | 10.1137/141000658 | M 3.5; S4 | The same construction, as the tensor-train rank-1 SVD | Abstract and a later paper's description | Applies. Decomposes a real tensor into a finite sum of orthonormal rank-one terms through SVDs; a later paper describes the steps as the SVD of an unfolding followed by SVDs of the reshaped right singular vectors. |
 
 ## References dropped on 27 December 2026
 
