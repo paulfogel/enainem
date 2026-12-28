@@ -17,14 +17,14 @@ library(enainem)
 install_enainem()      # installs the Python module, once
 ```
 
-`install_enainem()` writes to your filesystem, so it is never run automatically. It installs `enainem` (>= 2.3.0) from PyPI into the Python environment [reticulate](https://rstudio.github.io/reticulate/) manages.
+`install_enainem()` writes to your filesystem, so it is never run automatically. It installs `enainem` (>= 2.5.0) from PyPI into the Python environment [reticulate](https://rstudio.github.io/reticulate/) manages.
 
 If `enainem` is already installed for some Python on your machine, you can skip the second step: the package searches the interpreters on your `PATH` and binds to the first that has it. To see what it chose:
 
 ```r
 enainem_backend()
 #> $python  [1] "/usr/local/bin/python3"
-#> $version [1] "2.3.0"
+#> $version [1] "2.5.0"
 
 enainem_available()
 #> [1] TRUE

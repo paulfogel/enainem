@@ -267,7 +267,7 @@ is installed.
 
 The R package carries the version of the Python package it goes with: R x.y
 works with Python x.y, and the third number is free on each side, so that
-either can ship a fix alone. It is currently 2.2.0, for Python 2.2.x, and is
+either can ship a fix alone. It is currently 2.5.0, for Python 2.5.x, and is
 not yet on CRAN, which is why it installs from GitHub rather than with
 `install.packages()`.
 

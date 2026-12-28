@@ -390,7 +390,7 @@ We have not claimed that Target Polish generally improves upon weighted robust N
 
 \section*{Reproducibility}
 
-The method is implemented in the open-source \texttt{enAInem} package, where the two-stage estimator and the adaptive threshold are the behavior of \texttt{robust=True} from version 2.5; the check of Section~\ref{sec:check} is requested with \texttt{holdout} and \texttt{holdout\_cut}. The tables of Sections~\ref{sec:results} and~\ref{sec:orl} and of the supplement are produced by numbered scripts kept with the package's source (Section S17 of the supplement); all simulations fix their seeds. They were run with Python 3.10.12, NumPy 2.2.6, SciPy 1.15.3 and scikit-learn 1.7.2 on Linux. A fit close to a refusal or to a change of threshold can differ under other versions.
+The method is implemented in the open-source \texttt{enAInem} package, where the two-stage estimator and the adaptive threshold are the behavior of \texttt{robust=True} from version 2.5; the check of Section~\ref{sec:check} is requested with \texttt{holdout} and \texttt{holdout\_cut}. An R package of the same name, kept in the same repository, calls the Python package and gives the same estimator from R, with the same arguments (function \texttt{ntf} with \texttt{robust = TRUE}). The tables of Sections~\ref{sec:results} and~\ref{sec:orl} and of the supplement are produced by numbered scripts kept with the package's source (Section S17 of the supplement); all simulations fix their seeds. They are written in Python and were run with Python 3.10.12, NumPy 2.2.6, SciPy 1.15.3 and scikit-learn 1.7.2 on Linux. A fit close to a refusal or to a change of threshold can differ under other versions.
 
 \section*{Use of AI tools}
 
