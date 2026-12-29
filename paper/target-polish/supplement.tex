@@ -186,7 +186,41 @@ $\kappa$ & none/d & none/s & col 12\%/d & col 12\%/s & col 24\%/d & col 24\%/s &
 \item \emph{Masking concentrated fibers whole.} Without this step, detection is incomplete in 6 of 20 replicates of the sparse condition with filled columns, with a worst error of 0.52.
 \end{itemize}
 
-\paragraph{Three-way arrays.} The rule was applied without change to designs 2 and 3 of Table 3 of the main text (script \texttt{30}, 10 replicates per condition), from the starting value $10^{-2}$. With a fixed threshold of $10^{-2}$, no injected entry is detected in sparse arrays contaminated along fibers in 10 of 10 replicates at both ranks of design 2 and in 2 of 10 at the lower rank of design 3, nor in arrays with a contaminated slice in 2 of 10 at the lower rank of design 2. With the rule, some injected entries are detected in every fit. Detection is complete in every condition of design 3 and in all conditions of design 2 but the two with sparse arrays contaminated along fibers, where the smallest share detected is 91\% and 95\%. No clean entry of an array with outliers is flagged. On arrays without outliers, the rule raises the threshold in 1 of 40 fits of design 2 and 3 of 40 of design 3, all dense. From a starting value of $10^{-1}$, it raises the threshold in 33 of these 80 fits.
+\paragraph{Three-way arrays.} The rule was applied without change to designs 2 and 3 of Table 3 of the main text (script \texttt{30}, 10 replicates per condition), from the starting value $10^{-2}$. With a fixed threshold of $10^{-2}$, no injected entry is detected in sparse arrays contaminated along fibers in 10 of 10 replicates at both ranks of design 2 and in 2 of 10 at the lower rank of design 3, nor in arrays with a contaminated slice in 2 of 10 at the lower rank of design 2. With the rule, some injected entries are detected in every fit. Detection is complete in every condition of design 3 and in all conditions of design 2 but the two with sparse arrays contaminated along fibers, where the smallest share detected is 91\% and 95\%. No clean entry of an array with outliers is flagged. On arrays without outliers, the rule raises the threshold in 1 of 40 fits of design 2 and 3 of 40 of design 3, all dense. From a starting value of $10^{-1}$, it raises the threshold in 33 of these 80 fits, all dense. Table~\ref{sup:tab-clean-rule} shows why (script \texttt{36}). On arrays without outliers, nearly all the masked entries are among the largest values of the array. On dense arrays, the next threshold tried from $10^{-1}$ uncovers more fibers than the starting value, and the rule adopts it; from $10^{-2}$ it uncovers none in most arrays, although the fibers uncovered at $2 \times 10^{-1}$ already have a median of 80\% of their entries masked at $2 \times 10^{-2}$ (63\% to 90\% across arrays). Sparse arrays have no such fibers. A dense matrix with as many entries and as many lines of 20 entries as an array of design 2 rarely has a line that lies among its largest values, and the rule raises the threshold less often.
+
+\begin{table}[htbp]
+\centering
+\caption{The rule on data without outliers (script \texttt{36}). (a) The 80 arrays of designs 2 and 3, 20 per row: arrays where the rule raises the threshold; share of entries masked at the starting value, and share of these among the 10\% largest values of the array (medians); number of fibers masked at 90\% or more at the starting value and at the next value tried, twice the starting value (medians). (b) Dense data with 36{,}000 entries and 1{,}800 lines of 20 entries, 20 replicates per row, from $10^{-1}$: data sets where the rule raises the threshold, and data sets with at least one line that has 90\% of its entries among the 8\% largest values.}
+\label{sup:tab-clean-rule}
+\begin{tabular}{llcccccc}
+\toprule
+(a) Design & Data & Start & Raised & Masked & Largest & \multicolumn{2}{c}{Uncovered} \\
+ & & & & & & at start & at next \\
+\midrule
+2 & dense & $10^{-1}$ & 16 & 6.6\% & 99.6\% & 1.5 & 3.5 \\
+2 & dense & $10^{-2}$ & 1 & 4.2\% & 100.0\% & 0 & 0 \\
+2 & sparse & $10^{-1}$ & 0 & 1.0\% & 100.0\% & 0 & 0 \\
+2 & sparse & $10^{-2}$ & 0 & 0.7\% & 100.0\% & 0 & 0 \\
+3 & dense & $10^{-1}$ & 17 & 8.2\% & 97.6\% & 1.5 & 4 \\
+3 & dense & $10^{-2}$ & 3 & 5.0\% & 100.0\% & 0 & 0 \\
+3 & sparse & $10^{-1}$ & 0 & 4.1\% & 100.0\% & 0 & 0 \\
+3 & sparse & $10^{-2}$ & 0 & 2.5\% & 100.0\% & 0 & 0 \\
+\bottomrule
+\end{tabular}
+
+\vspace{6pt}
+\begin{tabular}{lccc}
+\toprule
+(b) Data & Rank & Raised & With such a line \\
+\midrule
+Matrix $1800 \times 20$ & 3 & 5 & 0 \\
+Array $60 \times 30 \times 20$ & 3 & 11 & 12 \\
+Matrix $1800 \times 20$ & 10 & 4 & 1 \\
+Array $60 \times 30 \times 20$ & 10 & 17 & 12 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 
 
 \section{Data without outliers: accuracy and time}
@@ -471,6 +505,7 @@ Script & Produces \\
 \texttt{33} & The start of the second stage by sparsity of the data (Section~\ref{sup:init}) \\
 \texttt{34} & Time and error of the ordinary, Target Polish and weighted fits on data without outliers (Table~\ref{sup:tab-time}) \\
 \texttt{35} & The central value against the current fit as filler of the blended target (Tables~\ref{sup:tab-blend} and~\ref{sup:tab-blend-array}) \\
+\texttt{36} & The threshold rule on arrays without outliers: where the masked entries lie, and a matrix against an array with the same entries (Table~\ref{sup:tab-clean-rule}) \\
 \bottomrule
 \end{tabular}
 \end{table}
