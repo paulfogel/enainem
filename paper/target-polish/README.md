@@ -15,11 +15,11 @@ distributed on PyPI.
 
 ## The figure
 
-`orl_example.png` is drawn by script 32 of `experiments/robust_polish/`
+`orl_example.png` is drawn by script 17 of `experiments/robust_polish/`
 from the reduced ORL images stored there (credit: AT&T Laboratories
 Cambridge):
 
-    python 32_orl_faces.py /path/to/repo figure /path/to/paper/target-polish/orl_example.png
+    python 17_orl_faces.py /path/to/repo figure /path/to/paper/target-polish/orl_example.png
 
 ## Compiling
 

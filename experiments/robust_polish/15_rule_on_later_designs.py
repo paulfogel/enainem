@@ -2,7 +2,7 @@
 
 The constants of the rule (0.90, 10 entries, 0.01, the ladder) were set on the
 120 x 25 matrix design, with the 40 x 25 x 12 arrays in view. Designs A and B
-of 24_holdout_other_designs.py were chosen afterwards, and the rule was not
+of 11_holdout_other_designs.py were chosen afterwards, and the rule was not
 changed after they were run:
 
   A  60 x 30 x 20, ranks 3 and 10, same generator
@@ -16,7 +16,7 @@ threshold and with the rule. Per cell: replicates that detect nothing
 of honest entries flagged, the thresholds reached, and the number of
 replicates in which the rule left its first rung.
 
-Run:  python 30_rule_on_later_designs.py /path/to/repo A|B [replicates]
+Run:  python 15_rule_on_later_designs.py /path/to/repo A|B [replicates]
 """
 from _harness import *
 from enainem._polish import _fit_polished_coordinate_descent

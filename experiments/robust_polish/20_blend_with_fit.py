@@ -30,7 +30,7 @@ Per cell and first stage, over the replicates:
   sweeps      first-stage sweeps, median;  refr.  target refreshes, median
   time        seconds, median
 
-Run:  python 35_blend_with_fit.py /path/to/repo [replicates]
+Run:  python 20_blend_with_fit.py /path/to/repo [replicates]
 """
 import time
 from _harness import *

@@ -4,14 +4,14 @@ the robust fit, and a weighted fit by multiplicative updates.
 The weighted fit minimizes the CIM-weighted loss, sum G (X - model)^2 with
 G = exp(-E^2 / mean E^2), by multiplicative updates, for any number of modes.
 It was written for this comparison, starts at random and is not tuned; its
-stopping rule is that of the weighted fit of script 32.
+stopping rule is that of the weighted fit of script 17.
 
-Data: the 120 x 25 matrices of script 07 (true rank 3, fitted at 3 and 15),
-the three-way arrays of designs 1 and 2 of script 25 without corruption, and,
+Data: the 120 x 25 matrices of script 06 (true rank 3, fitted at 3 and 15),
+the three-way arrays of designs 1 and 2 of script 12 without corruption, and,
 the uncorrupted ORL images at 40 components (the reduced images stored in
-orl_37x30.npz; see script 32).
+orl_37x30.npz; see script 17).
 
-Run:  python 34_time_without_outliers.py /path/to/repo
+Run:  python 19_time_without_outliers.py /path/to/repo
 """
 import os, sys, time, warnings
 sys.path.insert(0, sys.argv[1] + "/experiments/robust_polish")

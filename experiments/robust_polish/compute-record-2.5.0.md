@@ -1,5 +1,7 @@
 # Compute record, working tree of 27 December 2026 (towards 2.5.0)
 
+Scripts are cited by the numbers given to them on 29 December 2026, when they were renumbered in sequence (old numbers in README.md); 22, 27 and 28 are the old numbers of scripts removed on that date.
+
 Every block is the unedited output of one script of this folder, run on the
 working tree with its default settings. ORL timings were taken with one other
 process running.
@@ -8,7 +10,7 @@ Environment: Python 3.10.12, NumPy 2.2.6, SciPy 1.15.3, scikit-learn 1.7.2, Pill
 
 Tests: 109 passed, 14 warnings, 6 subtests passed in 28.94s
 
-## 32_orl_faces.py, arguments: 10 hrw nndsvda
+## 17_orl_faces.py, arguments: 10 hrw nndsvda
 
 ```
 ORL: 400 images of 40 subjects, 1110 pixels each; values 9 to 228; 10 noise draws; init nndsvda
@@ -41,7 +43,7 @@ sparse  col       0.5631/0.6999     0.0035/0.0055     0.5586/0.6738     0.4191/0
 threshold: adaptive
 ```
 
-## 04_rank_design.py, arguments: (none)
+## 03_rank_design.py, arguments: (none)
 
 ```
 data    corruption  true fit | fixed: blind refused worst | adaptive: blind refused min caught worst
@@ -63,7 +65,7 @@ sparse  column       15   3 |            0       0  0.6261 |               0    
 sparse  column       15  15 |            0       0  0.0568 |               0       0       100%  0.0568
 ```
 
-## 05_tau_sweep.py, arguments: (none)
+## 04_tau_sweep.py, arguments: (none)
 
 ```
 Blind replicates out of 20, rank 3 fitted to rank-3 data
@@ -85,7 +87,7 @@ Trimming on UNCONTAMINATED data (median entries flagged over 20 reps)
    0.10          226          102
 ```
 
-## 06_polish_centre.py, arguments: (none)
+## 05_polish_centre.py, arguments: (none)
 
 ```
 ==============================================================
@@ -111,7 +113,7 @@ sparse  col          100%          0        0.0036    0.0055
 PMC arrays not found ([Errno 2] No such file or directory: './pmc_male.npy'); synthetic cells above still stand.
 ```
 
-## 07_clean_cost.py, arguments: (none)
+## 06_clean_cost.py, arguments: (none)
 
 ```
 (a) clean data: ordinary against robust    [median / worst over 20 reps]
@@ -134,7 +136,7 @@ dense       0.1719      0.1458
 sparse      0.6720      0.3151
 ```
 
-## 19_matrix_design.py, arguments: all
+## 07_matrix_design.py, arguments: all
 
 ```
 dense/scattered        fixed    refused  0 | blind  0  min caught 100.0%  incomplete  0 | NRMSE med 0.0061 worst   0.0067  >0.1:  0 | honest flagged med    0 | rule moved  0
@@ -175,7 +177,7 @@ clean sparse r15       fixed    refused  1 | blind  0  min caught    -    incomp
 clean sparse r15       adaptive refused  1 | blind  0  min caught    -    incomplete  0 | NRMSE med 0.6720 worst   2.3310  >0.1: 19 | honest flagged med  180 | rule moved  0
 ```
 
-## 25_estimator_three_way.py, arguments: O 20
+## 12_estimator_three_way.py, arguments: O 20
 
 ```
 design O: {'dims': (40, 25, 12), 'ranks': (3, 15)}, 20 replicates
@@ -201,7 +203,7 @@ sparse total          160 |        4          36 |            119    1
 all                   320 |        4          36 |            279    1
 ```
 
-## 25_estimator_three_way.py, arguments: A 10
+## 12_estimator_three_way.py, arguments: A 10
 
 ```
 design A: {'dims': (60, 30, 20), 'ranks': (3, 10), 'dist': 'exponential', 'zero_frac': 0.7, 'noise': 0.02, 'mag': 12.0}, 10 replicates
@@ -227,7 +229,7 @@ sparse total           80 |        4          16 |             59    1
 all                   160 |        4          16 |            139    1
 ```
 
-## 25_estimator_three_way.py, arguments: B 10
+## 12_estimator_three_way.py, arguments: B 10
 
 ```
 design B: {'dims': (25, 40, 15), 'ranks': (4, 8), 'dist': 'gamma', 'zero_frac': 0.5, 'noise': 0.05, 'mag': 5.0}, 10 replicates
@@ -253,7 +255,7 @@ sparse total           80 |        0           0 |             80    0
 all                   160 |        0           0 |            160    0
 ```
 
-## 30_rule_on_later_designs.py, arguments: A 10
+## 15_rule_on_later_designs.py, arguments: A 10
 
 ```
 design A: {'dims': (60, 30, 20), 'ranks': (3, 10), 'dist': 'exponential', 'zero_frac': 0.7, 'noise': 0.02, 'mag': 12.0}, 10 replicates
@@ -277,7 +279,7 @@ sparse slice     r10   |     0         7%            0         |     0       100
 fits without outliers where the rule left its first rung: 1 of 40
 ```
 
-## 30_rule_on_later_designs.py, arguments: B 10
+## 15_rule_on_later_designs.py, arguments: B 10
 
 ```
 design B: {'dims': (25, 40, 15), 'ranks': (4, 8), 'dist': 'gamma', 'zero_frac': 0.5, 'noise': 0.05, 'mag': 5.0}, 10 replicates
@@ -301,7 +303,7 @@ sparse slice     r8    |     0       100%            0         |     0       100
 fits without outliers where the rule left its first rung: 3 of 40
 ```
 
-## 31_clean_arrays.py, arguments: O 20
+## 16_clean_arrays.py, arguments: O 20
 
 ```
 design O: {'dims': (40, 25, 12), 'ranks': (3, 15), 'dist': 'exponential', 'zero_frac': 0.7, 'noise': 0.02}, 20 replicates, no outliers
@@ -313,7 +315,7 @@ sparse r15   |     0+7      130 | 0.012 / 0.101  0.019 / 0.096 |   0.01 / 0.00  
 refused 13 of 80 (run-away + failed check); of 67 accepted: closer 6, same 57, worse 4; ordinary fit poor in 20, of which the robust fit recovered 6
 ```
 
-## 31_clean_arrays.py, arguments: A 20
+## 16_clean_arrays.py, arguments: A 20
 
 ```
 design A: {'dims': (60, 30, 20), 'ranks': (3, 10), 'dist': 'exponential', 'zero_frac': 0.7, 'noise': 0.02}, 20 replicates, no outliers
@@ -325,7 +327,7 @@ sparse r10   |     0+9      288 | 0.003 / 0.098  0.008 / 0.015 |   1.00 / 0.00  
 refused 15 of 80 (run-away + failed check); of 65 accepted: closer 4, same 61, worse 0; ordinary fit poor in 7, of which the robust fit recovered 4
 ```
 
-## 31_clean_arrays.py, arguments: B 20
+## 16_clean_arrays.py, arguments: B 20
 
 ```
 design B: {'dims': (25, 40, 15), 'ranks': (4, 8), 'dist': 'gamma', 'zero_frac': 0.5, 'noise': 0.05}, 20 replicates, no outliers
@@ -337,7 +339,7 @@ sparse r8    |     0+0      436 | 0.012 / 0.185  0.016 / 0.019 |   1.00 / 0.00  
 refused 0 of 80 (run-away + failed check); of 80 accepted: closer 3, same 77, worse 0; ordinary fit poor in 3, of which the robust fit recovered 3
 ```
 
-## 33_start_by_sparsity.py, arguments: 20
+## 18_start_by_sparsity.py, arguments: 20
 
 ```
 20 replicates; second stage from: nndsvd | nndsvda | random
@@ -372,7 +374,7 @@ zeroed  rank  outliers   zero share |  median   worst  >0.1 |  median   worst  >
   0.9    15  column         81.5% |  0.0108  0.0870     0 |  0.0138  0.0416     0 |  0.0314  0.0793     0
 ```
 
-## 32_orl_faces.py, arguments: 10 hr random
+## 17_orl_faces.py, arguments: 10 hr random
 
 ```
 ORL: 400 images of 40 subjects, 1110 pixels each; values 9 to 228; 10 noise draws; init random
@@ -392,7 +394,7 @@ robust         0.1308 (0.1289 to 0.1322) 0.6705 (0.6475 to 0.7350) 0.8066 (0.792
 robust: whitened pixels set aside 94.2% (93.1 to 95.8); honest pixels set aside 9852 (2.6%); threshold [np.float64(0.1)]; second-stage fit alone 1.33 s
 ```
 
-## 32_orl_faces.py, arguments: 10 hr nndsvd
+## 17_orl_faces.py, arguments: 10 hr nndsvd
 
 ```
 ORL: 400 images of 40 subjects, 1110 pixels each; values 9 to 228; 10 noise draws; init nndsvd
@@ -417,13 +419,13 @@ robust: whitened pixels set aside 94.2% (93.1 to 95.8); honest pixels set aside 
 After `holdout_cut` was added. Tests: 114 passed, 14 warnings, 6 subtests passed in 50.62s
 
 Same environment. 37 runs, three processes at a time, all ended without error. The 15 runs of the
-first part other than script 32 gave the same output, character for character; they are not repeated.
-The three runs of script 32 gave the same errors and clustering scores; their times were longer
+first part other than script 17 gave the same output, character for character; they are not repeated.
+The three runs of script 17 gave the same errors and clustering scores; their times were longer
 (ordinary 1.1 to 1.2 s, robust 3.1 to 3.6 s, weighted 30 to 35 s) because three processes shared the
 machine, so the times of the first part, taken with one other process, are the ones to quote.
 The blocks below are the runs that the first part does not hold.
 
-## 32_orl_faces.py, arguments: 3 hr nndsvda, default threshold 0.01 (through _with_tau.py 0.01)
+## 17_orl_faces.py, arguments: 3 hr nndsvda, default threshold 0.01 (through _with_tau.py 0.01)
 
 ```
 [default threshold 0.01; second-stage start as init]
@@ -499,7 +501,7 @@ dense   col           5    0.0059    0.0067
    expected sparse/scat: 0.0037/0.0795 at 1, 0.0036/0.0057 at 5
 ```
 
-## 04_rank_design.py, arguments: (none), default threshold 0.01 (through _with_tau.py 0.01)
+## 03_rank_design.py, arguments: (none), default threshold 0.01 (through _with_tau.py 0.01)
 
 ```
 [default threshold 0.01; second-stage start as init]
@@ -522,7 +524,7 @@ sparse  column       15   3 |            0       0  0.6261 |               0    
 sparse  column       15  15 |            0       0  0.0568 |               0       0       100%  0.0568
 ```
 
-## 07_clean_cost.py, arguments: (none), default threshold 0.01 (through _with_tau.py 0.01)
+## 06_clean_cost.py, arguments: (none), default threshold 0.01 (through _with_tau.py 0.01)
 
 ```
 [default threshold 0.01; second-stage start as init]
@@ -546,7 +548,7 @@ dense       0.0872      0.0807
 sparse      0.3777      0.3753
 ```
 
-## 19_matrix_design.py, arguments: all, default threshold 0.01 (through _with_tau.py 0.01)
+## 07_matrix_design.py, arguments: all, default threshold 0.01 (through _with_tau.py 0.01)
 
 ```
 [default threshold 0.01; second-stage start as init]
@@ -588,7 +590,7 @@ clean sparse r15       fixed    refused  0 | blind  0  min caught    -    incomp
 clean sparse r15       adaptive refused  0 | blind  0  min caught    -    incomplete  0 | NRMSE med 0.3777 worst   3.5008  >0.1: 18 | honest flagged med  117 | rule moved 20
 ```
 
-## 21_kappa_sweep.py, arguments: (none)
+## 09_kappa_sweep.py, arguments: (none)
 
 ```
 kappa           clean/d           clean/s           col12/d           col12/s           col24/d           col24/s           col3x/s
@@ -601,7 +603,7 @@ kappa           clean/d           clean/s           col12/d           col12/s   
 1.00                226               102    0   0   0.0082    0   0   0.0050    0   0   0.0082    0  13   1.0711    0   0   0.0050
 ```
 
-## 20_three_way.py, arguments: 10
+## 08_three_way.py, arguments: 10
 
 ```
 dense  none      r3  refused  0/10 | NRMSE med   0.0077 worst    0.0102 | bad(>1) 0 good(<0.1) 10
@@ -628,7 +630,7 @@ accepted fits 160: good 148, middle 12, bad 0; non-finite accepted 0
   min rho among large contributions    middle min 4.34e-07  median 0.00513  max 1
 ```
 
-## 23_holdout_first.py, arguments: (none)
+## 10_holdout_first.py, arguments: (none)
 
 ```
 replicates 0 to 9
@@ -673,7 +675,7 @@ Where the gate at 0.05 refuses a good fit:
   sparse slice     good refused  5 of 20;  poor refused 0 of 0
 ```
 
-## 24_holdout_other_designs.py, arguments: A
+## 11_holdout_other_designs.py, arguments: A
 
 ```
 design A: {'dims': (60, 30, 20), 'ranks': (3, 10), 'dist': 'exponential', 'zero_frac': 0.7, 'noise': 0.02, 'mag': 12.0}
@@ -702,7 +704,7 @@ sparse slice     r10    10     9     1 |             6    0 |            3    1 
 poor fits accepted:
 ```
 
-## 24_holdout_other_designs.py, arguments: B
+## 11_holdout_other_designs.py, arguments: B
 
 ```
 design B: {'dims': (25, 40, 15), 'ranks': (4, 8), 'dist': 'gamma', 'zero_frac': 0.5, 'noise': 0.05, 'mag': 5.0}
@@ -731,7 +733,7 @@ sparse slice     r8     10    10     0 |            10    0 |            0    0 
 poor fits accepted:
 ```
 
-## 26_holdout_draws.py, arguments: 20
+## 13_holdout_draws.py, arguments: 20
 
 ```
 320 tensors, 3 draws each, replicates 0 to 19, cut 0.05
@@ -760,7 +762,7 @@ LINES EMPTIED BY THE DRAW, 62 sparse tensors whose draws disagree:
   one fit on the draw with most emptied lines   : accepted 261, refused 59
 ```
 
-## 29_blind_spot.py, arguments: (none)
+## 14_blind_spot.py, arguments: (none)
 
 ```
 replicate, draw | masked of training | scored, flagged | relative error: kept  masked  scored  flagged  all hidden | share of squared error on masked | NRMSE
@@ -769,7 +771,7 @@ replicate, draw | masked of training | scored, flagged | relative error: kept  m
   11, 1          |   79 of 10804 (0.7%) | 1191,   5    |                0.083   0.026   0.085    0.022       0.043 |                            0.34 | 0.041
 ```
 
-## 30_rule_on_later_designs.py, arguments: A 10, default threshold 0.1 (through _with_tau.py 0.1, with START = 0.1 in a copy of the script so that its count of fits where the rule raised the threshold is right)
+## 15_rule_on_later_designs.py, arguments: A 10, default threshold 0.1 (through _with_tau.py 0.1, with START = 0.1 in a copy of the script so that its count of fits where the rule raised the threshold is right)
 
 ```
 [default threshold 0.1; second-stage start as init]
@@ -794,7 +796,7 @@ sparse slice     r10   |     0       100%            0         |     0       100
 fits without outliers where the rule left its first rung: 16 of 40
 ```
 
-## 30_rule_on_later_designs.py, arguments: B 10, default threshold 0.1 (same)
+## 15_rule_on_later_designs.py, arguments: B 10, default threshold 0.1 (same)
 
 ```
 [default threshold 0.1; second-stage start as init]
@@ -819,7 +821,7 @@ sparse slice     r8    |     0       100%            0         |     0       100
 fits without outliers where the rule left its first rung: 17 of 40
 ```
 
-## 34_time_without_outliers.py, arguments: /path/to/ORL (run alone; the script has since been changed to read the stored reduced images, which are the same pixels)
+## 19_time_without_outliers.py, arguments: /path/to/ORL (run alone; the script has since been changed to read the stored reduced images, which are the same pixels)
 
 ```
 median time in seconds and median relative error ||X - model|| / ||X||; fits: ordinary, robust, weighted
@@ -847,7 +849,7 @@ ORL images 1110x400, 40 components    3 |    0.706    2.165   60.393 |     3.1  
  120 components: ordinary, uncorrupted 0.0766; ordinary, block 0.4167; robust, block 0.1188
 ```
 
-## 35_blend_with_fit.py, 10 replicates (28 December 2026; 88 s, one thread)
+## 20_blend_with_fit.py, 10 replicates (28 December 2026; 88 s, one thread)
 
 ```
 10 replicates per cell; outliers at 12 times the largest clean value
@@ -908,4 +910,29 @@ current fit, every sweep  | 0.942/0.956    0 |     0.0 | 0.5367/0.9762 | 0.4434/
 central value             | 0.900/1.000    7 |     0.0 | 6.6951/13.3692 | 0.0038/0.9831 |    0 |   37.5 |   4.0 | 0.094
 current fit               | 0.783/0.838    0 |     0.0 | 5.5829/10.5469 | 3.4116/10.2907 |    1 |   31.5 |  10.0 | 0.109
 current fit, every sweep  | 0.783/0.821    0 |     0.0 | 5.0270/29.3704 | 2.9181/30.6234 |    0 |  109.0 | 109.0 | 0.081
+```
+
+## 21_rule_without_outliers.py, arguments: (none) (29 December 2026; 25 s, one thread)
+
+```
+1. three-way arrays without outliers (designs A and B), 10 replicates per cell
+design data   start | raised    | masked largest | uncovered at start, at next
+A      dense  0.1   | 16 of 20  |   6.6%   99.6% |  1.5   3.5
+A      dense  0.01  |  1 of 20  |   4.2%  100.0% |  0.0   0.0
+A      sparse 0.1   |  0 of 20  |   1.0%  100.0% |  0.0   0.0
+A      sparse 0.01  |  0 of 20  |   0.7%  100.0% |  0.0   0.0
+B      dense  0.1   | 17 of 20  |   8.2%   97.6% |  1.5   4.0
+B      dense  0.01  |  3 of 20  |   5.0%  100.0% |  0.0   0.0
+B      sparse 0.1   |  0 of 20  |   4.1%  100.0% |  0.0   0.0
+B      sparse 0.01  |  0 of 20  |   2.5%  100.0% |  0.0   0.0
+from 0.1: raised on 33 of 80 arrays; dense 33 of 40, sparse 0 of 40
+from 0.01: raised on 4 of 80 arrays; dense 4 of 40, sparse 0 of 40
+fibers uncovered at 0.2 (dense arrays that have some: 36 of 40): share of their entries masked at 0.02, median 80%, smallest 63%, largest 90%
+
+2. a matrix and an array with the same entries and lines of 20 entries, dense, no outliers, 20 replicates
+data              rank | raised    | lines
+1800 x 20            3 |  5 of 20  |  0 of 20
+60 x 30 x 20         3 | 11 of 20  | 12 of 20
+1800 x 20           10 |  4 of 20  |  1 of 20
+60 x 30 x 20        10 | 17 of 20  | 12 of 20
 ```

@@ -1,89 +1,52 @@
-"""Does the detection failure transfer to three-way data? 25 Dec 2026.
+"""Three-way data on the shipped solver, called directly (the estimator
+refuses tensors). 16 cells of 40 x 25 x 12, and a test of a conditioning
+diagnostic: does the share of a loading's curvature that the kept entries
+carry separate good fits from poor ones?
 
-The matrix study's one failure is sparse data corrupted along whole COLUMNS:
-a filled column is rank-one and compactly representable, so a component is
-spent on it and its residuals never become extreme. Three-way data has
-geometries with no matrix analogue, so the failure does not obviously carry
-over -- and the paper's main empirical claim is about where the method fails.
-
-Three geometries, matched to the matrix study's 1.3% (scattered) and ~12%
-(structured) contamination rates:
-  scattered  -- entries at uniformly random positions
-  fiber      -- whole mode-2 fibers X[i, j, :], the thin analogue of a column
-  slice      -- whole slices X[:, :, k], the compact analogue of a column
-
-Run:  python 08_three_way.py /path/to/enainem-repo
+Run:  python 08_three_way.py /path/to/repo [replicates]
 """
-import sys, warnings; warnings.filterwarnings("ignore")
-REPO = sys.argv[1] if len(sys.argv) > 1 else "."
-sys.path.insert(0, REPO)
-import numpy as np
-from enainem import EnAInem
-
-DIMS = (40, 25, 12)          # 12,000 entries, as 120 x 25 is 3,000
-N_REP = 20
-MAG = 12.0
-N_SCATTER = 160              # 1.3%, as 40 of 3,000
-N_FIBERS = 120               # 120 x 12 = 1,440 entries, 12%
-N_SLICES = 1                 # 40 x 25 = 1,000 entries, 8.3%
-
-
-def generate(rep, rank, sparse, zero_frac=0.70):
-    rng = np.random.default_rng(rep)
-    factors = []
-    for dim in DIMS:
-        A = rng.exponential(size=(dim, rank))
-        if sparse:
-            A[rng.random(A.shape) < zero_frac] = 0.0
-            empty = A.sum(axis=1) == 0
-            A[empty, rng.integers(rank, size=empty.sum())] = rng.exponential(size=empty.sum())
-        factors.append(A)
-    X = np.einsum("ir,jr,kr->ijk", *factors)
-    support = (X > 0) if sparse else np.ones(X.shape, bool)
-    noise = 0.02 * X[support].mean() * rng.random(X.shape) * support
-    return np.maximum(X + noise, 0.0)
-
-
-def corrupt(X, rep, kind):
-    rng = np.random.default_rng(10_000 + rep)
-    bad = np.zeros(X.shape, bool)
-    if kind == "scattered":
-        bad.ravel()[rng.choice(X.size, N_SCATTER, replace=False)] = True
-    elif kind == "fiber":
-        flat = rng.choice(DIMS[0] * DIMS[1], N_FIBERS, replace=False)
-        ii, jj = np.unravel_index(flat, (DIMS[0], DIMS[1]))
-        bad[ii, jj, :] = True
-    else:                                     # slice
-        for k in rng.choice(DIMS[2], N_SLICES, replace=False):
-            bad[:, :, k] = True
-    Xc = X.copy()
-    Xc[bad] = X.max() * MAG
-    return Xc, bad
-
-
-print(f"three-way {DIMS[0]} x {DIMS[1]} x {DIMS[2]}, {N_REP} replicates\n")
-print(f"{'data':7s} {'corruption':11s} {'true':>5s} {'fit':>4s} {'blind':>6s} "
-      f"{'min caught':>11s} {'worst NRMSE':>12s} {'max false':>10s} {'%bad':>6s}")
+from _harness import *
+import enainem._polish as P
+from enainem._polish import _fit_polished_coordinate_descent
+from enainem._weighted import _unfold, _others_khatri_rao
+DIMS = (40, 25, 12)
+def stat(B, keep, x_ref, eps=1e-3):
+    """Largest masked-entry contribution carried by a loading the kept entries do not determine."""
+    s1, rho_min = 0.0, 1.0
+    for d in range(len(B)):
+        K = _unfold(keep.astype(float), d); H = _others_khatri_rao(B, d)
+        tot = (H ** 2).sum(0); rho = (K @ H ** 2) / np.maximum(tot, 1e-300)
+        for r in range(H.shape[1]):
+            mm = ((1 - K) * H[:, r]).max(axis=1)           # largest other-factor value among masked entries of each line
+            contrib = B[d][:, r] * mm / x_ref
+            und = rho[:, r] < eps
+            if und.any(): s1 = max(s1, float(contrib[und].max()))
+            big = contrib > 0.5
+            if big.any(): rho_min = min(rho_min, float(rho[big, r].min()))
+    return s1, rho_min
+def fit3(Xc, rank, rep):
+    B0 = [np.ones((n, rank)) for n in Xc.shape]
+    try:
+        out = _fit_polished_coordinate_descent(Xc, B0, [True] * Xc.ndim, np.zeros(Xc.ndim), np.zeros(Xc.ndim), 1e-6, 200, 20_000 + rep, 0, return_mask=True)
+    except DivergedFitError:
+        return None, None
+    return out[0], out[4]
+rows = []
+NREP = int(sys.argv[2]) if len(sys.argv) > 2 else 10
 for sparse in (False, True):
-    for kind in ("scattered", "fiber", "slice"):
-        for r_true, r_fit in ((3, 3), (3, 15)):
-            blind, caught, errs, false_pos, frac = 0, [], [], [], []
-            for rep in range(N_REP):
-                X = generate(rep, r_true, sparse)
-                Xc, bad = corrupt(X, rep, kind)
-                frac.append(100.0 * bad.sum() / bad.size)
-                model = EnAInem(n_components=r_fit, robust=True, adaptive_tau=False,
-                                random_state=20_000 + rep)
-                out = model.fit_transform(Xc)
-                fitted = np.einsum("ir,jr,kr->ijk", *out["B"])
-                flagged = model.outliers_
-                pct = 100.0 * (flagged & bad).sum() / bad.sum()
-                caught.append(pct)
-                blind += pct == 0.0
-                false_pos.append(int((flagged & ~bad).sum()))
-                honest = ~bad
-                errs.append(np.sqrt(((X[honest] - fitted[honest]) ** 2).mean())
-                            / X[honest].std())
-            print(f"{'sparse' if sparse else 'dense':7s} {kind:11s} {r_true:5d} "
-                  f"{r_fit:4d} {blind:6d} {min(caught):10.0f}% {max(errs):12.4f} "
-                  f"{max(false_pos):10d} {np.mean(frac):5.1f}%")
+    for kind in ("none", "scattered", "fiber", "slice"):
+        for rank in (3, 15):
+            refused, errs = 0, []
+            for rep in range(NREP):
+                X = generate(rep, rank, sparse, DIMS); Xc, bad = corrupt(X, rep, kind)
+                B, keep = fit3(Xc, rank, rep)
+                if B is None: refused += 1; continue
+                R = recon(B); e = nrmse(X, R, ~bad); s1, rmin = stat(B, keep, Xc[keep].max())
+                caught = (~keep & bad).sum() / max(bad.sum(), 1)
+                rows.append((sparse, kind, rank, rep, e, s1, rmin, caught, np.isfinite(R).all())); errs.append(e)
+            print(f"{'sparse' if sparse else 'dense':6s} {kind:9s} r{rank:<2d} refused {refused:2d}/{NREP} | NRMSE med {np.median(errs) if errs else float('nan'):8.4f} worst {max(errs) if errs else float('nan'):9.4f} | bad(>1) {sum(e>1 for e in errs)} good(<0.1) {sum(e<0.1 for e in errs)}", flush=True)
+A = np.array([(r[4], r[5], r[6]) for r in rows]); good, badf, mid = A[:, 0] < 0.1, A[:, 0] > 1, (A[:, 0] >= 0.1) & (A[:, 0] <= 1)
+print(f"\naccepted fits {len(A)}: good {good.sum()}, middle {mid.sum()}, bad {badf.sum()}; non-finite accepted {sum(not r[8] for r in rows)}")
+for name, col in (("undetermined contribution s1", 1), ("min rho among large contributions", 2)):
+    for lab, sel in (("good", good), ("middle", mid), ("bad", badf)):
+        if sel.any(): print(f"  {name:36s} {lab:6s} min {A[sel, col].min():.3g}  median {np.median(A[sel, col]):.3g}  max {A[sel, col].max():.3g}")

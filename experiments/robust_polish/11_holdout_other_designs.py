@@ -1,4 +1,4 @@
-"""The hold-out-first gate of 23_holdout_first.py on designs it was not set on.
+"""The hold-out-first gate of 10_holdout_first.py on designs it was not set on.
 
 The cut is frozen at 0.05. Two designs, chosen before running:
 
@@ -10,7 +10,7 @@ The cut is frozen at 0.05. Two designs, chosen before running:
 Corruption scales with the shape: scattered 1.3% of entries, fibers on 12% of
 the (i, j) pairs, one slice.
 
-Run:  python 24_holdout_other_designs.py /path/to/repo A|B [replicates]
+Run:  python 11_holdout_other_designs.py /path/to/repo A|B [replicates]
 """
 from _harness import *
 from enainem._common import _generate_tensor

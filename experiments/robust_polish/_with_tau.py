@@ -1,7 +1,7 @@
 """Run one of the numbered scripts with another default threshold.
 
-    python _with_tau.py 0.1 25_estimator_three_way.py /path/to/repo O 10
-    python _with_tau.py 0.1:nndsvd 25_estimator_three_way.py /path/to/repo O 10
+    python _with_tau.py 0.1 12_estimator_three_way.py /path/to/repo O 10
+    python _with_tau.py 0.1:nndsvd 12_estimator_three_way.py /path/to/repo O 10
 
 A second field after a colon forces the start of the second-stage fit
 ("nndsvd", "nndsvda" or "random"), whatever the script's `init`.

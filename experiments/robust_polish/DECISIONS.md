@@ -1,5 +1,7 @@
 # Target Polish: why the code looks like it does
 
+Scripts are cited by the numbers given to them on 29 December 2026, when they were renumbered in sequence (old numbers in README.md); 22, 27 and 28 are the old numbers of scripts removed on that date.
+
 Every choice in `enainem/_polish.py` that is not obvious from reading it, with
 the measurement that settled it, in the order the method runs. `METHODS.md`
 holds the experiments and their per-cell results; this file holds the
@@ -287,7 +289,7 @@ sparse data (open question 1). Line-wise corruption, once detected,
 concentrates the mask onto lines; over-trimming does not. The weights do not
 depend on the threshold, so the ladder costs no further fit.
 
-**Each part answers a measured failure** (`19_matrix_design.py`, 20
+**Each part answers a measured failure** (`07_matrix_design.py`, 20
 replicates per cell, 120 x 25, rank 3 unless stated):
 
 - *Chance and the minimum length.* Without them the rule left its first rung
@@ -319,8 +321,8 @@ replicates per cell, 120 x 25, rank 3 unless stated):
 No fit is refused under the adaptive rule in this design, and no honest
 entry is flagged in a contaminated cell.
 
-**On designs chosen afterwards** (`30`, 2.4.0). The rule, unchanged, on the
-two three-way designs of `24`, 10 replicates per cell. Fixed threshold:
+**On designs chosen afterwards** (`15`, 2.4.0). The rule, unchanged, on the
+two three-way designs of `11`, 10 replicates per cell. Fixed threshold:
 sparse arrays corrupted along fibers are missed entirely in 10 of 10 at both
 ranks of design A and 2 of 10 at rank 4 of design B, a slice in 2 of 10 at
 rank 3 of design A. With the rule: no blind fit; detection complete in every
@@ -333,7 +335,7 @@ on, so "does not move on clean data" holds there and not in general.
 
 **Limits.** Tried only on generated data and one real table, on which the
 threshold does not move. The constants (0.90, 10 entries, 0.01, the ladder)
-were set on the matrix design; `21_kappa_sweep.py` sweeps the first.
+were set on the matrix design; `09_kappa_sweep.py` sweeps the first.
 
 ## 12. A run-away refit is refused (2.3.0)
 
@@ -378,11 +380,11 @@ entries from a warm start. `holdout_error_` holds the error. Matrices are
 fitted as before, without this step.
 
 **Why a check is needed.** With sections 11 and 12 in place, the solver
-called directly on 160 three-way fits (`20_three_way.py`, 40 x 25 x 12)
+called directly on 160 three-way fits (`08_three_way.py`, 40 x 25 x 12)
 gives 148 fits below an NRMSE of 0.1 and 12 between 0.1 and 1, all 12 on
 sparse data, none non-finite. Nothing marks the 12.
 
-**What does not identify them** (`20`, `22`): the residual on the kept
+**What does not identify them** (`08`, `22`): the residual on the kept
 entries; the share of a loading's curvature carried by the kept entries
 (which does mark the matrix run-aways of section 12); entries hidden AFTER
 the mask is built (1 poor fit of 12 caught without refusing a good one);
@@ -392,13 +394,13 @@ agreement between restarts (flags all 12, and 48 of 68 good sparse fits).
 Entries hidden after masking are never there; entries hidden before
 detection include some the detector would have removed.
 
-**Evidence.** The cut of 0.05 was read off 157 fits (`23`, replicates 0 to
+**Evidence.** The cut of 0.05 was read off 157 fits (`10`, replicates 0 to
 9), then frozen and run on replicates 10 to 19 and on two other designs
-fixed beforehand (`24`): another shape and ranks, and another generator,
+fixed beforehand (`11`): another shape and ranks, and another generator,
 noise level and outlier magnitude. Over those 640 fits: 34 poor fits, 33
 refused, 1 accepted (error 0.125); 51 of 593 good fits refused, all sparse.
 
-Through the estimator, whose random split differs (`25`, 640 fits), as of
+Through the estimator, whose random split differs (`12`, 640 fits), as of
 2.3.0, with a single draw (section 14 gives the counts with two):
 
 | design | run-away | unverified | accepted good | accepted poor |
@@ -414,7 +416,7 @@ accepted poor fits are on sparse data.
 failures are sparse tensors corrupted along fibers at rank 3, where the
 detector left a few outliers in (99% and 98% caught); one is severe. The
 verdict depends on the random split: the same two designs gave no accepted
-poor fit under the split of script 24. Sparse tensors are refused often,
+poor fit under the split of script 11. Sparse tensors are refused often,
 including sound fits: 58 + 6 of 160 in the first design. Generated data
 only.
 
@@ -435,7 +437,7 @@ only.
 3. `robust=True` stays unconditional. Skipping the Target Polish when a
    regular fit predicts the hidden entries well was measured and rejected.
 
-**Why a second draw** (`26`, 320 tensors, three draws each). The verdict
+**Why a second draw** (`13`, 320 tensors, three draws each). The verdict
 depends on the draw: 229 tensors pass all three draws, 29 none, and 62, all
 sparse, pass some and fail others.
 
@@ -450,7 +452,7 @@ between 0.02 and 0.1, 1 is poor. Two draws take the gain that came with no
 further poor fit. Requiring 2 of 3 draws to pass accepts 258 with no poor
 fit and refuses 62: nothing recovered, at three times the cost.
 
-Through the estimator (`25`, 640 fits), with two draws:
+Through the estimator (`12`, 640 fits), with two draws:
 
 | design | run-away | unverified | accepted good | accepted poor |
 |---|---|---|---|---|
@@ -461,7 +463,7 @@ Through the estimator (`25`, 640 fits), with two draws:
 Refusals fall from 98 to 60 of 640; the two accepted poor fits are the same
 two; an accepted fit is good in 578 of 580 cases.
 
-**What does not explain the refusals of good fits** (`26`).
+**What does not explain the refusals of good fits** (`13`).
 
 - Outliers among the hidden entries. Of the 38 good fits refused on the
   first draw, none had a planted outlier left among the scored entries, and
@@ -494,7 +496,7 @@ discard. On a tensor without outliers the detector trims the largest honest
 values: the median number of honest entries masked is 0 in every cell with
 outliers, and 536 (dense) and 118 (sparse) without (`27`). Dense tensors do
 not suffer from it. On a sparse one the refit can then be wrong about what
-was removed (`29`): two poor fits that passed had a relative error of 0.04
+was removed (`14`): two poor fits that passed had a relative error of 0.04
 and 0.01 on the entries kept and 0.74 and 0.32 on the 0.8% and 1.5% masked,
 which carry 95% and 100% of the squared error; in the first, 6 flagged
 entries of 1,243 hidden separate a score of 0.039 from 0.409. More draws do
@@ -525,7 +527,7 @@ the blind spot; generated data only; the cut of 0.05 was not re-tuned.
 ## 15. Three-way arrays without outliers (26 Dec 2026, on 2.4.0)
 
 Question: when nothing is wrong with the data, does `robust=True` return what
-the ordinary fit returns? `31_clean_arrays.py`: the three tensor designs
+the ordinary fit returns? `16_clean_arrays.py`: the three tensor designs
 without corruption, 20 replicates per cell, each array fitted with and
 without `robust=True`, both scored against the generating factors (smallest
 matched similarity of a component, product of cosines over the modes).
@@ -559,18 +561,18 @@ detector tolerates. With a share `f` of the entries at residual `r` and the
 rest well fitted, the scale is `s2 = f r^2`, so the outliers' weight is
 `exp(-1/f)` whatever `r`; they fall below `tau` only if
 `f < 1 / log(1/tau)`: 22% at 0.01, 43% at 0.1. Unequal outliers are caught at
-a smaller share. On the ORL images with 15% of the pixels whitened (`32`),
+a smaller share. On the ORL images with 15% of the pixels whitened (`17`),
 0.01 sets aside 53 to 56% of them (RRE 0.338 and 0.171) and 0.1 all of the
 blocks and 94% of the scattered ones (RRE 0.135 and 0.131). The price on
-matrices without outliers (`07`): 226 entries set aside against 145 (dense),
+matrices without outliers (`06`): 226 entries set aside against 145 (dense),
 102 against 65 (sparse); at rank 15 the error is 11 and 32 times the ordinary
 fit's from 0.1, against 5.7 and 18 from 0.01. For tensors 0.01 is kept: from
 0.1 the rule raises the threshold in 33 of 80 fits of designs 2 and 3 without
-outliers (16 of 40 and 17 of 40), against 4 of 80 from 0.01 (`30`).
+outliers (16 of 40 and 17 of 40), against 4 of 80 from 0.01 (`15`).
 
 **`init` sets the start of the second stage; `"nndsvda"` added; the default
 stays `"nndsvd"`.** Stage 1 still starts at random. On matrices with a share
-of zeroed factor entries from none to 0.9 (`33`), the three starts give the
+of zeroed factor entries from none to 0.9 (`18`), the three starts give the
 same median error at rank 3; NNDSVD gives no poor fit in any of 28
 conditions, NNDSVD with filled zeros 1 of 20 in one, a random start 1 to 4 of
 20 in four, all on the sparsest data. On the ORL images the error does not
@@ -599,7 +601,7 @@ on the ORL images). So nothing is held out unless asked, `holdout_cut`
 requires `holdout`, and the check is recommended for robust fits of sparse
 arrays of three modes or more.
 
-**Time on data without outliers (`34`).** The Target Polish fit takes 3 to 15
+**Time on data without outliers (`19`).** The Target Polish fit takes 3 to 15
 times as long as an ordinary fit on matrices (the ORL images included) and 4
 to 13 times on three-way arrays; a weighted fit by multiplicative updates,
 written for the comparison and not tuned, 38 to 177 and 76 to 550 times. On

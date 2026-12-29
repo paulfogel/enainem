@@ -10,7 +10,7 @@ when its NRMSE on the honest entries is below 0.1.
   A  60 x 30 x 20, ranks 3 and 10, same generator
   B  25 x 40 x 15, ranks 4 and 8, gamma factors, 5% noise, outliers at 5x
 
-Run:  python 25_estimator_three_way.py /path/to/repo O|A|B [replicates]
+Run:  python 12_estimator_three_way.py /path/to/repo O|A|B [replicates]
 """
 from _harness import *
 from enainem import UnverifiedFitError

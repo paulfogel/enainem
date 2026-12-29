@@ -5,7 +5,7 @@ smallest share of planted entries caught, replicates with incomplete
 detection, median and worst NRMSE on the honest entries, honest entries
 flagged, and how often the adaptive rule left its first rung.
 
-Run:  python 19_matrix_design.py /path/to/repo [design|heldout|short|all]
+Run:  python 07_matrix_design.py /path/to/repo [design|heldout|short|all]
 """
 from _harness import *
 def cell(label, sparse, kind, rank=3, mag=12.0, n_cols=3, dims=(120, 25)):

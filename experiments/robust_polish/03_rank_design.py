@@ -7,7 +7,7 @@ rule: replicates that caught nothing, fits refused, and the worst NRMSE over
 the honest entries; for the adaptive rule also the smallest share of planted
 entries caught.
 
-Run:  python 04_rank_design.py /path/to/enainem-repo
+Run:  python 03_rank_design.py /path/to/enainem-repo
 """
 from _harness import *
 

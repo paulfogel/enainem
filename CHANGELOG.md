@@ -19,7 +19,7 @@ Changes to `robust=True` (Target Polish) and to `holdout`.
   detected only below a share of `1 / log(1 / tau)` of the entries, about 22%
   at 0.01 and 43% at 0.1. On images with 15% of their pixels whitened, 0.01
   sets aside about half of them and 0.1 nearly all
-  (`experiments/robust_polish/32_orl_faces.py`).
+  (`experiments/robust_polish/17_orl_faces.py`).
 - **A robust tensor fit is no longer checked by default.** In 2.3.0 and 2.4.0
   a tensor fitted with `robust=True` was always checked on held-out entries
   at a cut of 0.05 and could be refused. Nothing is held out now unless
@@ -79,7 +79,7 @@ Changes to `robust=True` (Target Polish) and to `holdout`.
   entries, and refused only if both fail. A fit accepted on its first draw is
   unchanged. On the 320 tensors of the measurement the refusals fall from 61
   to 48 with no further poor fit accepted
-  (`experiments/robust_polish/26_holdout_draws.py`).
+  (`experiments/robust_polish/13_holdout_draws.py`).
 - Package metadata: Christophe Geissler is credited as a contributor to
   earlier versions (R role `ctb`; named in the README), no longer as an author.
 
@@ -89,7 +89,7 @@ Changes to `robust=True` (Target Polish) and to `holdout`.
   not move. That holds on the design the rule was set on. On two tensor
   designs tried since, it rose by one or two steps in 4 of 80 fits without
   outliers, with a few hundred more entries set aside
-  (`experiments/robust_polish/30_rule_on_later_designs.py`).
+  (`experiments/robust_polish/15_rule_on_later_designs.py`).
 
 ## 2.3.0 (2026-12-25)
 

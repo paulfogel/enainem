@@ -28,12 +28,12 @@ Per cell, over the replicates:
 Similarity of two components: product over the modes of the cosines of their
 loadings; components are paired by the Hungarian method.
 
-Run:  python 31_clean_arrays.py /path/to/repo O|A|B [replicates]
+Run:  python 16_clean_arrays.py /path/to/repo O|A|B [replicates]
 """
 from _harness import *
 from enainem import UnverifiedFitError
 
-CHECK = dict(holdout=True, holdout_cut=0.05)      # the check of script 25
+CHECK = dict(holdout=True, holdout_cut=0.05)      # the check of script 12
 from scipy.optimize import linear_sum_assignment
 
 DESIGNS = {
@@ -47,7 +47,7 @@ P = DESIGNS[which]
 
 
 def make(rep, rank, sparse):
-    """The array of scripts 25 and 30, and the factors that generate it."""
+    """The array of scripts 12 and 15, and the factors that generate it."""
     rng = np.random.default_rng(rep)
     factors = []
     for dim in P["dims"]:

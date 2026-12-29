@@ -1,12 +1,14 @@
 # Compute record, enAInem 2.4.0 (unreleased), 2026-12-25
 
+Scripts are cited by the numbers given to them on 29 December 2026, when they were renumbered in sequence (old numbers in README.md); 22, 27 and 28 are the old numbers of scripts removed on that date.
+
 Each script was run as `python NN_name.py <repository> [arguments]` against the working tree on `main`
 (v2.3.0 plus the uncommitted 2.4.0 changes: `holdout`, second draw).
 Python 3.10.12, numpy 2.2.6, scipy 1.15.3, scikit-learn 1.7.2, Linux VM, one thread per script.
-Scripts 26, 27 and 28 ran four at a time, so the timings of 28 are those of a loaded machine.
+Scripts 13, 27 and 28 ran four at a time, so the timings of 28 are those of a loaded machine.
 The 2.3.0 record, with a single draw, is `compute-record-2.3.0.md`.
 
-## 25_estimator_three_way.py, arguments: O 20 (two draws)
+## 12_estimator_three_way.py, arguments: O 20 (two draws)
 
 ```
 design O: {'dims': (40, 25, 12), 'ranks': (3, 15)}, 20 replicates
@@ -32,7 +34,7 @@ sparse total          160 |        4          36 |            119    1
 all                   320 |        4          36 |            279    1
 ```
 
-## 25_estimator_three_way.py, arguments: A 10 (two draws)
+## 12_estimator_three_way.py, arguments: A 10 (two draws)
 
 ```
 design A: {'dims': (60, 30, 20), 'ranks': (3, 10), 'dist': 'exponential', 'zero_frac': 0.7, 'noise': 0.02, 'mag': 12.0}, 10 replicates
@@ -58,7 +60,7 @@ sparse total           80 |        4          16 |             59    1
 all                   160 |        4          16 |            139    1
 ```
 
-## 25_estimator_three_way.py, arguments: B 10 (two draws)
+## 12_estimator_three_way.py, arguments: B 10 (two draws)
 
 ```
 design B: {'dims': (25, 40, 15), 'ranks': (4, 8), 'dist': 'gamma', 'zero_frac': 0.5, 'noise': 0.05, 'mag': 5.0}, 10 replicates
@@ -84,7 +86,7 @@ sparse total           80 |        0           0 |             80    0
 all                   160 |        0           0 |            160    0
 ```
 
-## 26_holdout_draws.py, arguments: 20
+## 13_holdout_draws.py, arguments: 20
 
 ```
 320 tensors, 3 draws each, replicates 0 to 19, cut 0.05
@@ -231,7 +233,7 @@ clean, median time in ms: fit on 90% | all entries warm | all entries cold ; goo
   sparse r15     449 |    29 |    34 ; 16, 20 of 20
 ```
 
-## 29_blind_spot.py
+## 14_blind_spot.py
 
 ```
 replicate, draw | masked of training | scored, flagged | relative error: kept  masked  scored  flagged  all hidden | share of squared error on masked | NRMSE
@@ -240,7 +242,7 @@ replicate, draw | masked of training | scored, flagged | relative error: kept  m
   11, 1          |   79 of 10804 (0.7%) | 1191,   5    |                0.083   0.026   0.085    0.022       0.043 |                            0.34 | 0.041
 ```
 
-## 06_polish_centre.py, with the threshold rule (arguments: the PMC arrays)
+## 05_polish_centre.py, with the threshold rule (arguments: the PMC arrays)
 
 ```
 ==============================================================
@@ -266,7 +268,7 @@ sparse  col          100%          0        0.0036    0.0055
 PMC untouched: discards 2430 of 49620 nonzero (4.90%)
 ```
 
-## 30_rule_on_later_designs.py, arguments: A 10
+## 15_rule_on_later_designs.py, arguments: A 10
 
 ```
 design A: {'dims': (60, 30, 20), 'ranks': (3, 10), 'dist': 'exponential', 'zero_frac': 0.7, 'noise': 0.02, 'mag': 12.0}, 10 replicates
@@ -290,7 +292,7 @@ sparse slice     r10   |     0         7%            0         |     0       100
 fits without outliers where the rule left its first rung: 1 of 40
 ```
 
-## 30_rule_on_later_designs.py, arguments: B 10
+## 15_rule_on_later_designs.py, arguments: B 10
 
 ```
 design B: {'dims': (25, 40, 15), 'ranks': (4, 8), 'dist': 'gamma', 'zero_frac': 0.5, 'noise': 0.05, 'mag': 5.0}, 10 replicates
@@ -314,7 +316,7 @@ sparse slice     r8    |     0       100%            0         |     0       100
 fits without outliers where the rule left its first rung: 3 of 40
 ```
 
-## 31_clean_arrays.py, arguments: O 20
+## 16_clean_arrays.py, arguments: O 20
 
 ```
 design O: {'dims': (40, 25, 12), 'ranks': (3, 15), 'dist': 'exponential', 'zero_frac': 0.7, 'noise': 0.02}, 20 replicates, no outliers
@@ -326,7 +328,7 @@ sparse r15   |     0+7      130 | 0.012 / 0.101  0.019 / 0.096 |   0.01 / 0.00  
 refused 13 of 80 (run-away + failed check); of 67 accepted: closer 6, same 57, worse 4; ordinary fit poor in 20, of which the robust fit recovered 6
 ```
 
-## 31_clean_arrays.py, arguments: A 20
+## 16_clean_arrays.py, arguments: A 20
 
 ```
 design A: {'dims': (60, 30, 20), 'ranks': (3, 10), 'dist': 'exponential', 'zero_frac': 0.7, 'noise': 0.02}, 20 replicates, no outliers
@@ -338,7 +340,7 @@ sparse r10   |     0+9      288 | 0.003 / 0.098  0.008 / 0.015 |   1.00 / 0.00  
 refused 15 of 80 (run-away + failed check); of 65 accepted: closer 4, same 61, worse 0; ordinary fit poor in 7, of which the robust fit recovered 4
 ```
 
-## 31_clean_arrays.py, arguments: B 20
+## 16_clean_arrays.py, arguments: B 20
 
 ```
 design B: {'dims': (25, 40, 15), 'ranks': (4, 8), 'dist': 'gamma', 'zero_frac': 0.5, 'noise': 0.05}, 20 replicates, no outliers

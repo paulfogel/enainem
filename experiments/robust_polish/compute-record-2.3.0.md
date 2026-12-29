@@ -1,8 +1,10 @@
 # Compute record, enAInem 2.3.0 (corrected), 2026-12-25
 
+Scripts are cited by the numbers given to them on 29 December 2026, when they were renumbered in sequence (old numbers in README.md); 22, 27 and 28 are the old numbers of scripts removed on that date.
+
 Each script was run as `python NN_name.py <repository>` against the `adaptive-tau` working tree.
 Python 3.10.12, numpy 2.2.6, scipy 1.15.3, scikit-learn 1.7.2, Linux VM, one thread per script.
-`19_matrix_design.py` was run with `all`, `20_three_way.py` with `10`.
+`07_matrix_design.py` was run with `all`, `08_three_way.py` with `10`.
 
 ## 01_multiplicative_control.py
 
@@ -46,7 +48,7 @@ dense   col           5    0.0059    0.0067
    expected sparse/scat: 0.0037/0.0795 at 1, 0.0036/0.0057 at 5
 ```
 
-## 04_rank_design.py
+## 03_rank_design.py
 
 ```
 data    corruption   true  fit  blind  min caught  worst NRMSE  max false  refused
@@ -68,7 +70,7 @@ sparse  column         15    3      0        100%       0.6261          0       
 sparse  column         15   15      0        100%       0.0568          0        0
 ```
 
-## 05_tau_sweep.py
+## 04_tau_sweep.py
 
 ```
 Blind replicates out of 20, rank 3 fitted to rank-3 data
@@ -90,7 +92,7 @@ Trimming on UNCONTAMINATED data (median entries flagged over 20 reps)
    0.10          226          102
 ```
 
-## 07_clean_cost.py
+## 06_clean_cost.py
 
 ```
 (a) clean data: ordinary against robust    [median / worst over 20 reps]
@@ -113,7 +115,7 @@ dense       0.0872      0.0807
 sparse      0.3777      0.3753
 ```
 
-## 19_matrix_design.py
+## 07_matrix_design.py
 
 ```
 dense/scattered        fixed    refused  0 | blind  0  min caught 100.0%  incomplete  0 | NRMSE med 0.0061 worst   0.0067  >0.1:  0 | honest flagged med    0 | rule moved  0
@@ -154,7 +156,7 @@ clean sparse r15       fixed    refused  0 | blind  0  min caught    -    incomp
 clean sparse r15       adaptive refused  0 | blind  0  min caught    -    incomplete  0 | NRMSE med 0.3777 worst   3.5008  >0.1: 18 | honest flagged med  117 | rule moved  0
 ```
 
-## 20_three_way.py
+## 08_three_way.py
 
 ```
 dense  none      r3  refused  0/10 | NRMSE med   0.0077 worst    0.0102 | bad(>1) 0 good(<0.1) 10
@@ -181,7 +183,7 @@ accepted fits 160: good 148, middle 12, bad 0; non-finite accepted 0
   min rho among large contributions    middle min 4.34e-07  median 0.00513  max 1
 ```
 
-## 21_kappa_sweep.py
+## 09_kappa_sweep.py
 
 ```
 kappa           clean/d           clean/s           col12/d           col12/s           col24/d           col24/s           col3x/s
@@ -235,7 +237,7 @@ Match score by fitted rank (rank 15 exceeds the third mode's 12 levels):
            sparse good fits below 0.90: 31 of 35
 ```
 
-## 23_holdout_first.py
+## 10_holdout_first.py
 
 ```
 fits 160: refused as run-away 3; final fit good 149, poor 8
@@ -279,7 +281,7 @@ Where the gate at 0.05 refuses a good fit:
   sparse slice     good refused  5 of 20;  poor refused 0 of 0
 ```
 
-## 23_holdout_first.py, fresh replicates (arguments: 10 10)
+## 10_holdout_first.py, fresh replicates (arguments: 10 10)
 
 ```
 replicates 10 to 19
@@ -326,7 +328,7 @@ Where the gate at 0.05 refuses a good fit:
   sparse slice     good refused  4 of 20;  poor refused 0 of 0
 ```
 
-## 24_holdout_other_designs.py, design A
+## 11_holdout_other_designs.py, design A
 
 ```
 design A: {'dims': (60, 30, 20), 'ranks': (3, 10), 'dist': 'exponential', 'zero_frac': 0.7, 'noise': 0.02, 'mag': 12.0}
@@ -355,7 +357,7 @@ sparse slice     r10    10     9     1 |             6    0 |            3    1 
 poor fits accepted:
 ```
 
-## 24_holdout_other_designs.py, design B
+## 11_holdout_other_designs.py, design B
 
 ```
 design B: {'dims': (25, 40, 15), 'ranks': (4, 8), 'dist': 'gamma', 'zero_frac': 0.5, 'noise': 0.05, 'mag': 5.0}
@@ -384,7 +386,7 @@ sparse slice     r8     10    10     0 |            10    0 |            0    0 
 poor fits accepted:
 ```
 
-## 25_estimator_three_way.py, arguments: O 20
+## 12_estimator_three_way.py, arguments: O 20
 
 ```
 design O: {'dims': (40, 25, 12), 'ranks': (3, 15)}, 20 replicates
@@ -410,7 +412,7 @@ sparse total          160 |        6          58 |             95    1
 all                   320 |        6          58 |            255    1
 ```
 
-## 25_estimator_three_way.py, arguments: A 10
+## 12_estimator_three_way.py, arguments: A 10
 
 ```
 design A: {'dims': (60, 30, 20), 'ranks': (3, 10), 'dist': 'exponential', 'zero_frac': 0.7, 'noise': 0.02, 'mag': 12.0}, 10 replicates
@@ -436,7 +438,7 @@ sparse total           80 |        6          26 |             47    1
 all                   160 |        6          26 |            127    1
 ```
 
-## 25_estimator_three_way.py, arguments: B 10
+## 12_estimator_three_way.py, arguments: B 10
 
 ```
 design B: {'dims': (25, 40, 15), 'ranks': (4, 8), 'dist': 'gamma', 'zero_frac': 0.5, 'noise': 0.05, 'mag': 5.0}, 10 replicates
@@ -462,7 +464,7 @@ sparse total           80 |        0           2 |             78    0
 all                   160 |        0           2 |            158    0
 ```
 
-## 04_rank_design.py, both thresholds (supersedes the 04 block above)
+## 03_rank_design.py, both thresholds (supersedes the 03 block above)
 
 ```
 data    corruption  true fit | fixed: blind refused worst | adaptive: blind refused min caught worst

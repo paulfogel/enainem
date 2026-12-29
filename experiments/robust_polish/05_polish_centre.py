@@ -13,7 +13,7 @@ Result: immaterial. The sensitivity lives in the weight, not the centre --
 once an entry's weight is negligible the two targets differ by a constant that
 the factorization absorbs.
 
-Run:  python 06_polish_centre.py /path/to/enainem-repo /path/to/pmc_*.npy_dir
+Run:  python 05_polish_centre.py /path/to/enainem-repo /path/to/pmc_*.npy_dir
 """
 import subprocess, sys, shutil, pathlib
 

@@ -10,7 +10,7 @@ Three questions:
       against masking the same count at random positions;
   (c) how much of it restarts recover.
 
-Run:  python 07_clean_cost.py /path/to/enainem-repo
+Run:  python 06_clean_cost.py /path/to/enainem-repo
 """
 import sys, warnings; warnings.filterwarnings("ignore")
 REPO = sys.argv[1] if len(sys.argv) > 1 else "."

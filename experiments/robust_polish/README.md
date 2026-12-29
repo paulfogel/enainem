@@ -15,41 +15,48 @@ Run from this directory. If enainem is not installed:
     ENAINEM=/path/to/enainem python3 exp1_lts_vs_polish.py
 
 Numbered scripts, 2.3.0 to 2.5.0. Each takes the repository path as its
-first argument: `python 19_matrix_design.py ../..`
+first argument: `python 07_matrix_design.py ../..`
+The scripts were renumbered in sequence on 29 December 2026, after 13 scripts
+of earlier forms of the method were removed (old numbers 08 to 17, 22, 27 and
+28; they are in the git history, versions 2.3.0 and 2.4.0, and what was
+learned from them is in DECISIONS.md). The compute records and the documents
+use the new numbers; where they mention 22, 27 or 28, these are the old
+numbers of removed scripts. Old number to new number:
+
+    01 to 01,  02 to 02,  04 to 03,  05 to 04,  06 to 05,  07 to 06
+    19 to 07,  20 to 08,  21 to 09,  23 to 10,  24 to 11,  25 to 12
+    26 to 13,  29 to 14,  30 to 15,  31 to 16,  32 to 17,  33 to 18
+    34 to 19,  35 to 20,  36 to 21
 
     01  stage-2 architecture (add `fixed` for the fixed threshold)
     02  restarts and refit tolerance
-    04  rank misspecification, fixed threshold and adaptive side by side
-    05  threshold sweep, fixed threshold
-    06  polish center, mean against median
-    07  cost on uncontaminated data
-    08 to 17  how the adaptive rule was arrived at (prototypes outside the
-              package; 08, 13 and 15 need a copy with the tensor refusal
-              lifted)
-    19  other rates, magnitudes and shapes, fixed against adaptive
-    20  three-way data, solver called directly, and the conditioning diagnostic
-    21  sweep of the concentration constant
-    22  three-way: entries hidden after masking, and restart agreement
-    23  three-way: hide first, fit, judge on the hidden entries
-    24  the same on two other designs, cut frozen
-    25  three-way through the estimator, on the three designs
-    26  three draws of hidden entries per tensor: what a second draw buys,
+    03  rank misspecification, fixed threshold and adaptive side by side
+    04  threshold sweep, fixed threshold
+    05  polish center, mean against median
+    06  cost on uncontaminated data
+    07  other rates, magnitudes and shapes, fixed against adaptive
+    08  three-way data, solver called directly, and the conditioning diagnostic
+    09  sweep of the concentration constant
+    10  three-way: hide first, fit, judge on the hidden entries
+    11  the same on two other designs, cut frozen
+    12  three-way through the estimator, on the three designs
+    13  three draws of hidden entries per tensor: what a second draw buys,
         and why good fits fail the check
-    27  a cold robust fit of the whole tensor against hold-out with warm
-        extension
-    28  a regular fit on 90% as a test of whether the polish is needed
-        (not adopted); cost of holding out
-    29  where the error sits in two poor fits that pass the check
-    30  the threshold rule on the two three-way designs chosen after it was
+    14  where the error sits in two poor fits that pass the check
+    15  the threshold rule on the two three-way designs chosen after it was
         set, fixed threshold against rule
-    31  three-way arrays without outliers: the robust fit against the
+    16  three-way arrays without outliers: the robust fit against the
         ordinary fit, both scored against the generating factors
-    32  the ORL face images with 15% of their pixels whitened: ordinary,
+    17  the ORL face images with 15% of their pixels whitened: ordinary,
         robust and weighted fits; `figure` draws the example of the paper
-    33  the start of the second stage by sparsity of the data
-    34  time and error of the ordinary, robust and weighted fits on data
+    18  the start of the second stage by sparsity of the data
+    19  time and error of the ordinary, robust and weighted fits on data
         without outliers (matrices, three-way arrays, the ORL images)
-    _harness.py  generators and scoring shared by 19 to 34
+    20  the polished target against the usual blend with the current fit,
+        as first stages
+    21  why the threshold rule raises the threshold on arrays without
+        outliers; a matrix against an array with the same entries
+    _harness.py  generators and scoring shared by 07 to 21
     _with_tau.py  runs a numbered script with another default threshold
     orl_37x30.npz, orl_README.txt  the ORL (AT&T) face images reduced to
         37 x 30 pixels, and the database's own README with its request

@@ -7,7 +7,7 @@ Per cell: share of zero entries in the data, then for each start the NRMSE
 on honest entries (median / worst over the replicates) and the number of
 fits above 0.1. A refused fit is counted with those.
 
-Run:  python 33_start_by_sparsity.py /path/to/repo [replicates]
+Run:  python 18_start_by_sparsity.py /path/to/repo [replicates]
 """
 from _harness import *
 NREP = int(sys.argv[2]) if len(sys.argv) > 2 else 20

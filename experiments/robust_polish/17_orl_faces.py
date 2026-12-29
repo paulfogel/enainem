@@ -32,11 +32,11 @@ stored beside this script in orl_37x30.npz and is read by default. Give the
 path to the original database (40 folders s1 ... s40 of 10 .pgm files) to
 redo the reduction from the originals; this needs Pillow.
 
-Run:  python 32_orl_faces.py /path/to/repo [/path/to/ORL] [draws] [methods] [init]
+Run:  python 17_orl_faces.py /path/to/repo [/path/to/ORL] [draws] [methods] [init]
       methods: any of h (fast-HALS), r (robust), w (weighted CIM); default hrw
       init: nndsvda (default), nndsvd or random
 
-      python 32_orl_faces.py /path/to/repo [/path/to/ORL] figure [file] [image] [init] [components]
+      python 17_orl_faces.py /path/to/repo [/path/to/ORL] figure [file] [image] [init] [components]
       draws one image (default the first) for both corruptions, noise draw 0:
       original, corrupted, ordinary fit, robust fit, the ordinary fit of the
       clean images for reference, pixels set aside; saved to `file` (default orl_example.png). 40 components unless another

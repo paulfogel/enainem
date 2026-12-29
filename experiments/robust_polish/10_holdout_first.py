@@ -17,10 +17,10 @@ Three scores are recorded:
   flagged   share of hidden entries flagged over share of training entries
             masked (about 1 when the detector generalizes)
 
-Three-way design of 20_three_way.py: 40 x 25 x 12, 16 cells, 10 replicates.
+Three-way design of 08_three_way.py: 40 x 25 x 12, 16 cells, 10 replicates.
 A fit is "good" when the NRMSE of the FINAL fit on honest entries is below 0.1.
 
-Run:  python 23_holdout_first.py /path/to/repo [replicates] [first replicate]
+Run:  python 10_holdout_first.py /path/to/repo [replicates] [first replicate]
 """
 from _harness import *
 from enainem._common import _generate_tensor

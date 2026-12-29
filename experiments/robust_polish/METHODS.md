@@ -6,7 +6,7 @@ measured here is synthetic, on matrices.
 
 *2.3.0 (25 Dec 2026): the adaptive threshold, the refusal of run-away
 refits and the three-way measurements are in DECISIONS.md, sections 11 to
-13, with scripts 19 to 21. This file describes the experiments up to 2.2.*
+13, with scripts 07 to 09. This file describes the experiments up to 2.2.*
 
 ## 1. The solver this is built on
 

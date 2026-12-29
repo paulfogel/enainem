@@ -1,8 +1,8 @@
 """Why the held-out check refuses good tensor fits, and what a second draw buys.
 
-Design of 23_holdout_first.py (40 x 25 x 12, 16 cells). For every tensor the
+Design of 10_holdout_first.py (40 x 25 x 12, 16 cells). For every tensor the
 check is run on three different draws of hidden entries, each a complete cold
-robust fit on its own 90%; the first draw is the one of script 23. Recorded
+robust fit on its own 90%; the first draw is the one of script 10. Recorded
 for each draw:
 
   error      relative error on the hidden entries that are scored
@@ -14,7 +14,7 @@ for each draw:
 A fit is "good" when the NRMSE of the final fit on honest entries is below
 0.1, "truly good" below 0.02.
 
-Run:  python 26_holdout_draws.py /path/to/repo [replicates]
+Run:  python 13_holdout_draws.py /path/to/repo [replicates]
 """
 from collections import defaultdict
 from scipy.stats import wilcoxon

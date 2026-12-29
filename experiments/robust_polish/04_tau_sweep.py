@@ -1,10 +1,10 @@
-"""Threshold sweep on the design of 04_rank_design.py, 25 Dec 2026.
+"""Threshold sweep on the design of 03_rank_design.py, 25 Dec 2026.
 
 Shares 04's generators, corruption and seeds exactly, so the tau = 1e-2 row
 reproduces 04's rank-3/3 rows. Reports, per cell, the number of replicates
 detecting nothing, and separately the trimming cost on UNCONTAMINATED data.
 
-Run:  python 05_tau_sweep.py /path/to/enainem-repo
+Run:  python 04_tau_sweep.py /path/to/enainem-repo
 """
 import sys, warnings; warnings.filterwarnings("ignore")
 REPO = sys.argv[1] if len(sys.argv) > 1 else "."
@@ -14,7 +14,7 @@ from enainem import EnAInem, DivergedFitError
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
 from importlib import import_module
-rd = import_module("04_rank_design") if False else None   # keep lint quiet
+rd = import_module("03_rank_design") if False else None   # keep lint quiet
 
 N_REP, ROWS, COLS = 20, 120, 25
 MAG, N_SCATTER, N_COLS = 12.0, 40, 3

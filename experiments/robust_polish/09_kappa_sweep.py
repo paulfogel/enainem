@@ -4,7 +4,7 @@ Sweeps the masked fraction at which a fiber counts as concentrated. Clean
 cells: median entries trimmed. Other cells: replicates of 20 that caught
 nothing, then replicates with incomplete detection, then worst NRMSE.
 
-Run:  python 21_kappa_sweep.py /path/to/repo
+Run:  python 09_kappa_sweep.py /path/to/repo
 """
 from _harness import *
 import enainem._polish as P

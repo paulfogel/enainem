@@ -1,6 +1,6 @@
 """Where the error sits in two poor tensor fits that pass the held-out check.
 
-Sparse tensors of rank 15 with NO outlier planted (design of 26, replicates
+Sparse tensors of rank 15 with NO outlier planted (design of 13, replicates
 11 and 12). The robust fit on 90% is split over four groups of entries:
 
   kept      training entries the detector kept
@@ -11,7 +11,7 @@ Sparse tensors of rank 15 with NO outlier planted (design of 26, replicates
 The check sees "scored" only. For comparison, replicate 11 on its first
 draw, where the fit is good.
 
-Run:  python 29_blind_spot.py /path/to/repo
+Run:  python 14_blind_spot.py /path/to/repo
 """
 from _harness import *
 from enainem._common import _generate_tensor
