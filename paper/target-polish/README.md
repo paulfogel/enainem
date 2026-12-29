@@ -27,4 +27,4 @@ Cambridge):
     pdflatex supplement && bibtex supplement && pdflatex supplement && pdflatex supplement
 
 The tables are produced by the numbered scripts of
-`experiments/robust_polish/`; Section S17 of the supplement lists them.
+`experiments/robust_polish/`; Section S7 of the supplement lists them.
