@@ -912,7 +912,7 @@ current fit               | 0.783/0.838    0 |     0.0 | 5.5829/10.5469 | 3.4116
 current fit, every sweep  | 0.783/0.821    0 |     0.0 | 5.0270/29.3704 | 2.9181/30.6234 |    0 |  109.0 | 109.0 | 0.081
 ```
 
-## 21_rule_without_outliers.py, arguments: (none) (29 December 2026; 25 s, one thread)
+## 21_rule_without_outliers.py, arguments: (none) (29 December 2026, 23:55; 29 s, one thread; replaces the run of the morning, which lacked the columns masked and largest of part 2 and was otherwise identical)
 
 ```
 1. three-way arrays without outliers (designs A and B), 10 replicates per cell
@@ -930,9 +930,9 @@ from 0.01: raised on 4 of 80 arrays; dense 4 of 40, sparse 0 of 40
 fibers uncovered at 0.2 (dense arrays that have some: 36 of 40): share of their entries masked at 0.02, median 80%, smallest 63%, largest 90%
 
 2. a matrix and an array with the same entries and lines of 20 entries, dense, no outliers, 20 replicates
-data              rank | raised    | lines
-1800 x 20            3 |  5 of 20  |  0 of 20
-60 x 30 x 20         3 | 11 of 20  | 12 of 20
-1800 x 20           10 |  4 of 20  |  1 of 20
-60 x 30 x 20        10 | 17 of 20  | 12 of 20
+data              rank | raised    | masked largest | lines
+1800 x 20            3 |  5 of 20  |   7.8%   99.1% |  0 of 20
+60 x 30 x 20         3 | 11 of 20  |   5.7%  100.0% | 12 of 20
+1800 x 20           10 |  4 of 20  |   9.4%   92.4% |  1 of 20
+60 x 30 x 20        10 | 17 of 20  |   7.3%   99.1% | 12 of 20
 ```

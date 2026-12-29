@@ -1,7 +1,7 @@
 # References of the paper and supplement: what each is cited for, and how it was checked
 
 Checked on 27 December 2026; works 22 to 27 were added and checked on 28 December
-2026; six works were removed on 29 December 2026 (listed below). The table covers the 27 works cited in `main.tex` and `supplement.tex`. "M" is the main text, "S" the supplement.
+2026; six works were removed on 29 December 2026 (listed below); work 28 was added on 29 December 2026 at Paul's request. The table covers the 28 works cited in `main.tex` and `supplement.tex`. "M" is the main text, "S" the supplement.
 
 How to read the last two columns:
 
@@ -46,7 +46,8 @@ from one of these works should be confirmed in the work itself.
 | 24 | Yang and Feng 2023, Adv. Comput. Math. 49, 24 | 10.1007/s10444-023-10014-6 | M 2.2 | Robust tensor decomposition by half-quadratic minimization, Cauchy loss | Abstract (arXiv 2005.00998) | Applies. Orthogonal CP model with a Cauchy loss, solved by a half-quadratic alternating direction method of multipliers. Each subproblem has a closed form; the abstract gives no cost per iteration; no non-negativity. |
 | 25 | He and Atia 2023, Proc. UAI, PMLR 216, 860-869 | none (PMLR) | M 2.2 | Robust tensor decomposition by half-quadratic minimization, correntropy loss | Summary of full text | Applies. Tensor-ring decomposition with a correntropy loss; half-quadratic form with a weight tensor re-estimated at every iteration; weighted subproblem solved by scaled steepest descent. Speed comes from a fast computation of the Gram matrix of the cores and from sampling for the gradient; factors are not constrained to be non-negative; running times are compared with other tensor-ring methods only. |
 | 26 | Rousseeuw and Van den Bossche 2018, Technometrics 60, 135-145 | 10.1080/00401706.2017.1340909 | M 2.2 | Detection of individual deviating cells | Summary of full text (arXiv 1601.07251) | Applies. Each cell is compared with its prediction from correlated columns; flagged cells can be imputed or set to missing. |
-| 27 | Hubert, Rousseeuw and Van den Bossche 2019, Technometrics 61, 459-473 | 10.1080/00401706.2018.1562989 | M 2.2 | Principal component analysis after cellwise detection, with imputation of flagged and missing cells | Summary of full text (arXiv 1806.00954) | Applies. Starts with the detector of work 32, imputes flagged cells and missing values, then fits a PCA that re-imputes them iteratively; also handles rowwise outliers. |
+| 27 | Hubert, Rousseeuw and Van den Bossche 2019, Technometrics 61, 459-473 | 10.1080/00401706.2018.1562989 | M 2.2 | Principal component analysis after cellwise detection, with imputation of flagged and missing cells | Summary of full text (arXiv 1806.00954) | Applies. Starts with the detector of work 26, imputes flagged cells and missing values, then fits a PCA that re-imputes them iteratively; also handles rowwise outliers. |
+| 28 | Hou, Chu and Liao 2024, IEEE Trans. Knowl. Data Eng. 36(1), 77-89 | 10.1109/TKDE.2023.3279369 | M 1 | A direct proof that the whole sequence of fast-HALS iterates converges to a stationary point | Abstract (institutional record of the paper, read on 29 December 2026) | Applies. The paper studies the convergence of Fast-HALS and gives a simplified proof of strong convergence, the entire sequence converging to a stationary point; the earlier proof went through a more general framework. |
 
 ## References removed on 29 December 2026
 
@@ -95,7 +96,6 @@ state. The cost given there is elementary and stands without a citation.
 
 | Entry | DOI | Note |
 |---|---|---|
-| Hou, Chu and Liao 2024, IEEE Trans. Knowl. Data Eng. (convergence of fast-HALS) | 10.1109/TKDE.2023.3279369 | Record confirmed. Would fit in Section 2.2. |
 | Badeau, Bertin and Vincent 2011, IEEE ICASSP | 10.1109/ICASSP.2011.5946752 | DOI and pages corrected on 27 December 2026. |
 | Fogel et al. 2024, Artif. Intell. Health (Integrated Sources Model) | 10.36922/aih.3427 | Record confirmed. |
 | Wang et al. 2019, Front. Genet. | 10.3389/fgene.2019.01054 | Volume corrected. |

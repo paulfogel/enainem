@@ -24,6 +24,9 @@ whether the rule then takes such fibers for contaminated lines.
    entries, dense, same generator: 1800 x 20 and 60 x 30 x 20, ranks 3 and
    10, 20 replicates, no outliers. Per cell:
      raised     data sets where the rule leaves 0.1
+     masked     share of entries set aside at 0.1, median
+     largest    share of those entries that are among the 10% largest
+                values of the data, median
      lines      data sets that have at least one line with 90% or more of
                 its entries among the 8% largest values (counted on the
                 data, without any fit)
@@ -119,13 +122,17 @@ print(f"fibers uncovered at 0.2 (dense arrays that have some: {len(of_them)} of 
       f"median {100 * np.median(of_them):.0f}%, smallest {100 * min(of_them):.0f}%, largest {100 * max(of_them):.0f}%")
 
 print("\n2. a matrix and an array with the same entries and lines of 20 entries, dense, no outliers, 20 replicates")
-print("data              rank | raised    | lines")
+print("data              rank | raised    | masked largest | lines")
 for rank in (3, 10):
     for dims in ((1800, 20), (60, 30, 20)):
         raised = has_lines = 0
+        masked, largest = [], []
         for rep in range(20):
             X = generate(rep, rank, False, dims=dims)
             W = first_stage_weights(X, rank, rep)
-            raised += P._adaptive_mask(W, np.ones(X.shape, bool), rank, 0.1)[1] > 0.1
+            observed = np.ones(X.shape, bool)
+            raised += P._adaptive_mask(W, observed, rank, 0.1)[1] > 0.1
+            out = ~P._mask_from_weights(W, observed, rank, 0.1)
+            masked.append(out.mean()); largest.append((out & (X >= np.quantile(X, 0.9))).sum() / max(out.sum(), 1))
             has_lines += sum(u.sum() for u in uncovered(X < np.quantile(X, 0.92))) > 0
-        print(f"{' x '.join(map(str, dims)):17s} {rank:4d} | {raised:2d} of 20  | {has_lines:2d} of 20", flush=True)
+        print(f"{' x '.join(map(str, dims)):17s} {rank:4d} | {raised:2d} of 20  | {100 * np.median(masked):5.1f}%  {100 * np.median(largest):5.1f}% | {has_lines:2d} of 20", flush=True)
