@@ -53,9 +53,9 @@ Changes to `robust=True` (Target Polish) and to `holdout`.
 
 ### Repository only (not in the PyPI distribution)
 
-- `paper/target-polish/`: LaTeX sources of the paper and its supplement.
-- `experiments/robust_polish/`: scripts 32 (face images), 33 (start of the
-  second stage) and 34 (time and error on data without outliers), and the
+- `experiments/robust_polish/`: scripts for the face images, the start of
+  the second stage, and time and error on data without outliers (numbered
+  32 to 34 in this release, 17 to 19 since 29 December 2026), and the
   ORL face images reduced to 37 x 30 pixels (`orl_37x30.npz`, credit AT&T
   Laboratories Cambridge).
 

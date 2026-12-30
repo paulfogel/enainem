@@ -412,8 +412,8 @@ multiplicative refit reaches 0.2001 where the masked refit reaches 0.0059.
 *Version 2.5.0 (27 December 2026) changed the default threshold for
 matrices, the start of the second stage, the second-stage solver for
 matrices and the check on held-out entries. See section 16 of
-`DECISIONS.md`; the paper in `paper/target-polish/` describes the method as
-it now stands.*
+`DECISIONS.md`; the paper, kept outside this repository until it is posted, describes the
+method as it now stands.*
 
 ## 8. Next
 

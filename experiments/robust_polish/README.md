@@ -63,9 +63,8 @@ numbers of removed scripts. Old number to new number:
         for credit
 
 Each script prints the table it measures and nothing else. Roughly 1 to 5
-minutes each on one core; 32 with the weighted fit takes about 10. The
-outputs behind the paper in `paper/target-polish/` are in
-`compute-record-2.5.0.md`.
+minutes each on one core; 17 with the weighted fit takes about 10. The
+outputs behind the paper are in `compute-record-2.5.0.md`.
 
 ## Known item, before this folder is committed
 

@@ -228,7 +228,7 @@ A few things to know before using it:
 - **The threshold adapts.** `target_polish_tau` is the lowest threshold: by default 0.1 for a matrix and 0.01 for an array of three modes or more. It sets the share of outliers the detector tolerates, about 43% at 0.1 and 22% at 0.01 for outliers of equal size; lower it when outliers are expected to be rare. With `adaptive_tau=True`, the default, it is raised when the rejected entries concentrate onto whole rows or columns, which is how line-wise corruption shows; `tau_` holds the threshold used. `adaptive_tau=False` keeps it fixed.
 - **A fit can be refused.** When no refit stays on the scale of the data, `fit_transform` raises `DivergedFitError` instead of returning factors; `outliers_` is still set. `n_restarts` repeats the final fit and keeps the best.
 
-The method is described in [The Target Polish: A New Approach to Outlier-Resistant Non-Negative Matrix and Tensor Factorization](https://arxiv.org/abs/2507.10484) (arXiv:2507.10484). The design choices, their measurements and the known limits are in `experiments/robust_polish/DECISIONS.md`, with the experiments in `METHODS.md` beside it. The sources of a paper in preparation on the two-stage estimator are in `paper/target-polish/`.
+The method is described in [The Target Polish: A New Approach to Outlier-Resistant Non-Negative Matrix and Tensor Factorization](https://arxiv.org/abs/2507.10484) (arXiv:2507.10484). The design choices, their measurements and the known limits are in `experiments/robust_polish/DECISIONS.md`, with the experiments in `METHODS.md` beside it. A paper on the two-stage estimator is in preparation.
 
 ## R interface
 
