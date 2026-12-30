@@ -11,7 +11,12 @@ the three-way arrays of designs 1 and 2 of script 12 without corruption, and,
 the uncorrupted ORL images at 40 components (the reduced images stored in
 orl_37x30.npz; see script 17).
 
-Run:  python 19_time_without_outliers.py /path/to/repo
+With the argument "check", the script times instead the robust fit alone and
+the robust fit with a tenth of the entries held out (holdout=True, no cut, so
+one draw and no refusal), on the same data. With a cut, a fit refused on the
+first draw is run a second time on another draw.
+
+Run:  python 19_time_without_outliers.py /path/to/repo [check]
 """
 import os, sys, time, warnings
 sys.path.insert(0, sys.argv[1] + "/experiments/robust_polish")
@@ -79,18 +84,46 @@ def row(label, runs):
           f" {e[0]:.4f} {e[1]:.4f} {e[2]:.4f} | {refused}", flush=True)
 
 
-print("median time in seconds and median relative error ||X - model|| / ||X||; fits: ordinary, robust, weighted")
-print(f"{'data without outliers':32s} {'fits':>4s} | {'ord':>8s} {'rob':>8s} {'wgt':>8s} | {'rob/ord':>7s} {'wgt/ord':>7s} {'wgt/rob':>7s} |"
-      f" {'ord':>6s} {'rob':>6s} {'wgt':>6s} | robust refused")
+CHECK = len(sys.argv) > 2 and sys.argv[2] == "check"
+
+
+def two(X, rank, seed, **kw):
+    """Robust fit without and with the check on held-out entries: (time, error) each."""
+    result = []
+    for extra in ({}, {"holdout": True}):
+        start = time.perf_counter()
+        try:
+            error = relative(X, model(EnAInem(n_components=rank, random_state=seed, robust=True, **kw, **extra).fit_transform(X)))
+        except DivergedFitError:
+            error = np.nan
+        result.append((time.perf_counter() - start, error))
+    return result
+
+
+def row_check(label, runs):
+    t = [np.median([r[i][0] for r in runs]) for i in range(2)]
+    e = [np.nanmedian([r[i][1] for r in runs]) for i in range(2)]
+    refused = [sum(np.isnan(r[i][1]) for r in runs) for i in range(2)]
+    print(f"{label:32s} {len(runs):4d} | {t[0]:8.3f} {t[1]:8.3f} | {t[1]/t[0]:7.1f} | {e[0]:.4f} {e[1]:.4f} | {refused[0]} {refused[1]}", flush=True)
+
+
+fit, show = (two, row_check) if CHECK else (three, row)
+if CHECK:
+    print("median time in seconds and median relative error ||X - model|| / ||X||; robust fit without and with the check (one draw, no cut)")
+    print(f"{'data without outliers':32s} {'fits':>4s} | {'rob':>8s} {'check':>8s} | {'ratio':>7s} | {'rob':>6s} {'check':>6s} | refused")
+else:
+    print("median time in seconds and median relative error ||X - model|| / ||X||; fits: ordinary, robust, weighted")
+    print(f"{'data without outliers':32s} {'fits':>4s} | {'ord':>8s} {'rob':>8s} {'wgt':>8s} | {'rob/ord':>7s} {'wgt/ord':>7s} {'wgt/rob':>7s} |"
+          f" {'ord':>6s} {'rob':>6s} {'wgt':>6s} | robust refused")
 for sparse in (False, True):
     for rank in (3, 15):
-        row(f"matrix 120x25 {'sparse' if sparse else 'dense'}, fitted rank {rank}",
-            [three(generate(rep, 3, sparse), rank, 20_000 + rep) for rep in range(10)])
+        show(f"matrix 120x25 {'sparse' if sparse else 'dense'}, fitted rank {rank}",
+             [fit(generate(rep, 3, sparse), rank, 20_000 + rep) for rep in range(10)])
 for dims, ranks in (((40, 25, 12), (3, 15)), ((60, 30, 20), (3, 10))):
     for sparse in (False, True):
         for rank in ranks:
-            row(f"array {'x'.join(map(str, dims))} {'sparse' if sparse else 'dense'}, rank {rank}",
-                [three(generate(rep, rank, sparse, dims), rank, 20_000 + rep) for rep in range(5)])
+            show(f"array {'x'.join(map(str, dims))} {'sparse' if sparse else 'dense'}, rank {rank}",
+                 [fit(generate(rep, rank, sparse, dims), rank, 20_000 + rep) for rep in range(5)])
 X = np.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "orl_37x30.npz"))["images"].astype(float)
-row("ORL images 1110x400, 40 components",
-    [three(X, 40, seed, tol=1e-4, max_iter=200, init="nndsvda") for seed in range(3)])
+show("ORL images 1110x400, 40 components",
+     [fit(X, 40, seed, tol=1e-4, max_iter=200, init="nndsvda") for seed in range(3)])

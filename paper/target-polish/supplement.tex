@@ -43,7 +43,7 @@ non-negative factorization that preserves fast-HALS''}
 \subsection{The masked solver}
 \label{sup:solver}
 
-By Proposition~1 of the main text, the masked update is the unweighted update plus corrections over the masked entries. Their cost stays at $O(z\,r)$ for $z$ masked entries for two reasons. The correction (14) to the denominator does not involve the factor being updated, and is accumulated once. The model values at the masked entries, which the correction (13) to the numerator needs, are updated by a rank-one correction after each component.
+By Proposition~1 of the main text, the masked update is the unweighted update plus corrections over the masked entries. Their cost stays at $O(z\,r)$ for $z$ masked entries for two reasons. The correction (12) to the denominator does not involve the factor being updated, and is accumulated once. The model values at the masked entries, which the correction (11) to the numerator needs, are updated by a rank-one correction after each component.
 
 Beyond roughly 15\% of masked entries, another form of the same fit is used. For a matrix, the masked entries are set to the current fit, a few ordinary fast-HALS sweeps are run on the completed matrix, and the two steps alternate \citep{Zhang2006}. A sweep then costs what an unweighted sweep costs, whatever the number of masked entries. The filled values are the model's own and are discarded at the end. For an array of three modes or more this form can require many more sweeps; the residual at the masked entries is carried explicitly instead, which gives the same results as the corrections.
 
@@ -103,13 +103,13 @@ For a cut $c$ set by the user, the check of Section 3.5 of the main text runs as
 
 The center $\mu$ of the polished target is the mean of the data. With the median in its place, nothing changes in the design of Section~4 of the main text: every injected outlier is detected and no clean entry is flagged with either center, and the median and worst reconstruction errors agree to four decimal places (script \texttt{05}).
 
-Recomputing the polished target at every iteration would require the full residual at every iteration. The target is recomputed only when a regularly spaced sample of its entries has changed appreciably. Between two refreshes the target is fixed, and fast-HALS decreases the criterion (10) of the main text monotonically.
+Recomputing the polished target at every iteration would require the full residual at every iteration. The target is recomputed only when a regularly spaced sample of its entries has changed appreciably. Between two refreshes the target is fixed, and fast-HALS decreases the criterion of Section 3.1 of the main text monotonically.
 
 
 \section{The threshold: fixed values against the rule}
 \label{sup:fixed}\label{sup:threshold}\label{sup:kappa}
 
-By (16) of the main text, a threshold $\tau$ tolerates outliers of equal size up to a share $1/\ln(1/\tau)$ of the entries: 22\% at $10^{-2}$, 26\% at $2 \times 10^{-2}$, 33\% at $5 \times 10^{-2}$ and 43\% at $10^{-1}$. A fixed threshold is available in the implementation as \texttt{adaptive\_tau=False}.
+By (14) of the main text, a threshold $\tau$ tolerates outliers of equal size up to a share $1/\ln(1/\tau)$ of the entries: 22\% at $10^{-2}$, 26\% at $2 \times 10^{-2}$, 33\% at $5 \times 10^{-2}$ and 43\% at $10^{-1}$. A fixed threshold is available in the implementation as \texttt{adaptive\_tau=False}.
 
 \begin{table}[htbp]
 \centering
@@ -248,36 +248,36 @@ Sparse & 15 & 0.0209 / 0.0560 & 0.6720 / 2.3310 & 180 & 0.3777 / 3.5008 & 117 \\
 
 \begin{table}[htbp]
 \centering
-\caption{Data without outliers: time and relative error $\|\X - \widehat{\X}\|_F / \|\X\|_F$ of the ordinary fit, the Target Polish fit and a weighted fit by multiplicative updates (script \texttt{19}). Medians over 10 replicates for the $120 \times 25$ matrices, 5 for arrays and 3 seeds for the images. The matrices have true rank 3; the arrays are those of designs 1 and 2 of Table 3 of the main text. No Target Polish fit is refused. TP: Target Polish fit.}
+\caption{Data without outliers: time and relative error $\|\X - \widehat{\X}\|_F / \|\X\|_F$ of the ordinary fit, the Target Polish fit and a weighted fit by multiplicative updates (script \texttt{19}). Medians over 10 replicates for the $120 \times 25$ matrices, 5 for arrays and 3 seeds for the images. The matrices have true rank 3; the arrays are those of designs 1 and 2 of Table 3 of the main text. No Target Polish fit is refused. TP: Target Polish fit. Check: time of the Target Polish fit with a tenth of the entries held out (one draw, no cut) as a ratio to its time without, from a separate run of the same script; with a cut, a fit refused on the first draw is run once more.}
 \label{sup:tab-time}
 \footnotesize\setlength{\tabcolsep}{4pt}
-\begin{tabular}{lrrrrrccc}
+\begin{tabular}{lrrrrrrccc}
 \toprule
- & \multicolumn{3}{c}{Time, s} & \multicolumn{2}{c}{Ratio to ordinary} & \multicolumn{3}{c}{Relative error} \\
-\cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(l){7-9}
-Data & Ord. & TP & Weighted & TP & Weighted & Ord. & TP & Weighted \\
+ & \multicolumn{3}{c}{Time, s} & \multicolumn{2}{c}{Ratio to ordinary} & Check & \multicolumn{3}{c}{Relative error} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}\cmidrule(l){8-10}
+Data & Ord. & TP & Weighted & TP & Weighted & to TP & Ord. & TP & Weighted \\
 \midrule
-Matrix, dense, rank 3 & 0.007 & 0.060 & 0.397 & 8.8 & 58 & 0.0042 & 0.0061 & 0.0237 \\
-Matrix, dense, rank 15 & 0.012 & 0.180 & 0.459 & 14.7 & 38 & 0.0032 & 0.2240 & 0.0970 \\
-Matrix, sparse, rank 3 & 0.002 & 0.010 & 0.406 & 4.3 & 177 & 0.0036 & 0.0138 & 0.0268 \\
-Matrix, sparse, rank 15 & 0.012 & 0.152 & 0.470 & 12.3 & 38 & 0.0023 & 1.3178 & 0.3836 \\
+Matrix, dense, rank 3 & 0.007 & 0.060 & 0.397 & 8.8 & 58 & 1.6 & 0.0042 & 0.0061 & 0.0237 \\
+Matrix, dense, rank 15 & 0.012 & 0.180 & 0.459 & 14.7 & 38 & 1.8 & 0.0032 & 0.2240 & 0.0970 \\
+Matrix, sparse, rank 3 & 0.002 & 0.010 & 0.406 & 4.3 & 177 & 5.2 & 0.0036 & 0.0138 & 0.0268 \\
+Matrix, sparse, rank 15 & 0.012 & 0.152 & 0.470 & 12.3 & 38 & 2.7 & 0.0023 & 1.3178 & 0.3836 \\
 \midrule
-Array $40 \times 25 \times 12$, dense, rank 3 & 0.011 & 0.071 & 2.45 & 6.3 & 217 & 0.0041 & 0.0059 & 0.0061 \\
-Array, dense, rank 15 & 0.040 & 0.269 & 3.07 & 6.7 & 76 & 0.0047 & 0.0050 & 0.0526 \\
-Array, sparse, rank 3 & 0.005 & 0.025 & 0.387 & 5.1 & 79 & 0.0037 & 0.0092 & 0.6258 \\
-Array, sparse, rank 15 & 0.039 & 0.139 & 3.14 & 3.6 & 81 & 0.0029 & 0.0410 & 0.3330 \\
+Array $40 \times 25 \times 12$, dense, rank 3 & 0.011 & 0.071 & 2.45 & 6.3 & 217 & 2.3 & 0.0041 & 0.0059 & 0.0061 \\
+Array, dense, rank 15 & 0.040 & 0.269 & 3.07 & 6.7 & 76 & 3.2 & 0.0047 & 0.0050 & 0.0526 \\
+Array, sparse, rank 3 & 0.005 & 0.025 & 0.387 & 5.1 & 79 & 6.2 & 0.0037 & 0.0092 & 0.6258 \\
+Array, sparse, rank 15 & 0.039 & 0.139 & 3.14 & 3.6 & 81 & 4.7 & 0.0029 & 0.0410 & 0.3330 \\
 \midrule
-Array $60 \times 30 \times 20$, dense, rank 3 & 0.012 & 0.081 & 4.19 & 7.0 & 359 & 0.0040 & 0.0067 & 0.0046 \\
-Array, dense, rank 10 & 0.039 & 0.213 & 5.63 & 5.4 & 143 & 0.0046 & 0.0051 & 0.0056 \\
-Array, sparse, rank 3 & 0.006 & 0.078 & 3.34 & 12.9 & 550 & 0.0035 & 0.0090 & 0.2704 \\
-Array, sparse, rank 10 & 0.012 & 0.139 & 3.36 & 11.4 & 274 & 0.0036 & 0.0299 & 0.1980 \\
+Array $60 \times 30 \times 20$, dense, rank 3 & 0.012 & 0.081 & 4.19 & 7.0 & 359 & 3.2 & 0.0040 & 0.0067 & 0.0046 \\
+Array, dense, rank 10 & 0.039 & 0.213 & 5.63 & 5.4 & 143 & 4.2 & 0.0046 & 0.0051 & 0.0056 \\
+Array, sparse, rank 3 & 0.006 & 0.078 & 3.34 & 12.9 & 550 & 3.8 & 0.0035 & 0.0090 & 0.2704 \\
+Array, sparse, rank 10 & 0.012 & 0.139 & 3.36 & 11.4 & 274 & 4.6 & 0.0036 & 0.0299 & 0.1980 \\
 \midrule
-Face images, 40 components & 0.706 & 2.165 & 60.39 & 3.1 & 86 & 0.1231 & 0.1590 & 0.1703 \\
+Face images, 40 components & 0.706 & 2.165 & 60.39 & 3.1 & 86 & 9.7 & 0.1231 & 0.1590 & 0.1703 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\paragraph{Time.} Table~\ref{sup:tab-time} gives the time of a fit on data without outliers. The weighted fit minimizes the CIM-weighted loss by multiplicative updates. For arrays it was written for this comparison, starts at random and is not tuned, so its times and errors indicate an order of magnitude. On every kind of data, the Target Polish fit takes a few times as long as the ordinary fit, and the weighted fit far longer than either, most of all on three-way arrays. On these data without outliers, the Target Polish fit is less accurate than the ordinary fit: slightly on dense data, with the exception of matrices fitted at rank 15, and more on sparse data.
+\paragraph{Time.} Table~\ref{sup:tab-time} gives the time of a fit on data without outliers. The weighted fit minimizes the CIM-weighted loss by multiplicative updates. For arrays it was written for this comparison, starts at random and is not tuned, so its times and errors indicate an order of magnitude. On every kind of data, the Target Polish fit takes a few times as long as the ordinary fit, and the weighted fit far longer than either, most of all on three-way arrays. The check on held-out entries makes the Target Polish fit a few times longer again, and most on the images. On these data without outliers, the Target Polish fit is less accurate than the ordinary fit: slightly on dense data, with the exception of matrices fitted at rank 15, and more on sparse data.
 
 
 \section{The check on held-out entries: measurements}
@@ -287,7 +287,7 @@ Face images, 40 components & 0.706 & 2.165 & 60.39 & 3.1 & 86 & 0.1231 & 0.1590 
 
 \paragraph{The cut and the two draws.} The cut $c = 0.05$ was set on 157 fits of the first design with a single draw of hidden entries, then applied unchanged to 10 further replicates and to the two other designs (scripts \texttt{10} and \texttt{11}). Over those 640 fits, the check failed for 33 of the 34 poor fits and for 51 of the 593 accurate ones. The outcome depends on which entries are hidden: when each of 320 arrays is checked on three independent draws, 229 pass all three, 29 pass none, and 62, all sparse, pass some and fail others (script \texttt{13}). A second draw reduces the number of refused fits from 61 to 48 without accepting any additional poor fit. A third would reduce it to 29 and accept one. In Table 3 of the main text, the two poor fits that are accepted have errors of 0.29 and 0.83, with 99\% and 98\% of the injected entries detected.
 
-\paragraph{The cut depends on the noise.} On design 3 of Table 3 of the main text with noise at 30\% of the mean, 154 of 160 fits are accurate, and their error on the hidden entries ranges from 0.050 to 0.152: on the first draw, the cut of 0.05 refuses all 154.
+\paragraph{The cut depends on the noise.} On design 3 of Table 3 of the main text with noise at 30\% of the mean, 154 of 160 fits are accurate, and their error on the hidden entries ranges from 0.050 to 0.152: on the first draw, the cut of 0.05 refuses all 154. The cut must then be raised above the error that an accurate fit reaches on entries it has not seen; an ordinary fit with entries held out gives that error.
 
 \paragraph{Matrices.} On the matrices of Section 4 of the main text, with or without contamination, at ranks 3 and 15, the Target Polish fit was run with a tenth of the entries held out. Of the 226 fits that did not run away, 102 have an error above 0.05 on the hidden entries on the first draw, and 59 of those 102 are accurate. On the images of Section 6 of the main text, the error on the hidden entries is 0.14 to 0.15 for accurate fits, and the fit takes 19 to 23 seconds instead of 1.5, because with entries held out the first stage can no longer use unweighted sweeps.
 

@@ -936,3 +936,23 @@ data              rank | raised    | masked largest | lines
 1800 x 20           10 |  4 of 20  |   9.4%   92.4% |  1 of 20
 60 x 30 x 20        10 | 17 of 20  |   7.3%   99.1% | 12 of 20
 ```
+
+## 19_time_without_outliers.py, arguments: check (30 December 2026; 94 s, run alone, one thread)
+
+```
+median time in seconds and median relative error ||X - model|| / ||X||; robust fit without and with the check (one draw, no cut)
+data without outliers            fits |      rob    check |   ratio |    rob  check | refused
+matrix 120x25 dense, fitted rank 3   10 |    0.056    0.091 |     1.6 | 0.0061 0.0062 | 0 0
+matrix 120x25 dense, fitted rank 15   10 |    0.160    0.296 |     1.8 | 0.2240 0.5122 | 0 0
+matrix 120x25 sparse, fitted rank 3   10 |    0.010    0.050 |     5.2 | 0.0138 0.0128 | 0 0
+matrix 120x25 sparse, fitted rank 15   10 |    0.149    0.400 |     2.7 | 1.3178 0.8466 | 0 1
+array 40x25x12 dense, rank 3        5 |    0.060    0.138 |     2.3 | 0.0059 0.0059 | 0 0
+array 40x25x12 dense, rank 15       5 |    0.224    0.716 |     3.2 | 0.0050 0.0050 | 0 0
+array 40x25x12 sparse, rank 3       5 |    0.018    0.113 |     6.2 | 0.0092 0.0088 | 0 0
+array 40x25x12 sparse, rank 15      5 |    0.131    0.621 |     4.7 | 0.0410 0.0228 | 0 0
+array 60x30x20 dense, rank 3        5 |    0.075    0.242 |     3.2 | 0.0067 0.0067 | 0 0
+array 60x30x20 dense, rank 10       5 |    0.165    0.696 |     4.2 | 0.0051 0.0051 | 0 0
+array 60x30x20 sparse, rank 3       5 |    0.059    0.225 |     3.8 | 0.0090 0.0081 | 0 0
+array 60x30x20 sparse, rank 10      5 |    0.113    0.515 |     4.6 | 0.0299 0.0074 | 0 0
+ORL images 1110x400, 40 components    3 |    1.869   18.087 |     9.7 | 0.1590 0.1714 | 0 0
+```
